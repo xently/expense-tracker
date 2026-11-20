@@ -129,7 +129,6 @@ class ApplicationTest {
         val project = seedDemoWorkspace(projectRepository)
         application {
             module(
-                projectRepository = projectRepository,
                 authTokenVerifier = DevelopmentAuthTokenVerifier(mapOf(DEMO_ACCESS_TOKEN to DEMO_USER))
             )
         }
@@ -147,13 +146,15 @@ class ApplicationTest {
         assertEquals(HttpStatusCode.OK, profile.status)
         assertTrue(profile.bodyAsText().contains("vin"))
 
-        val projectsResponse = client.get("/api/v1/me/projects") { header(headers.first, headers.second) }
+        val projectsResponse =
+            client.get("/api/v1/me/projects") { header(headers.first, headers.second) }
         assertEquals(HttpStatusCode.OK, projectsResponse.status)
         val projects = json.decodeFromString<MyProjectsResponse>(projectsResponse.bodyAsText())
         assertEquals(listOf(project.id), projects.projects.map { it.id })
         assertEquals(project.id, projects.defaultProjectId)
 
-        val invitations = client.get("/api/v1/me/invitations") { header(headers.first, headers.second) }
+        val invitations =
+            client.get("/api/v1/me/invitations") { header(headers.first, headers.second) }
         assertEquals(HttpStatusCode.OK, invitations.status)
         assertTrue(invitations.bodyAsText().contains("Community Orchard"))
 
@@ -178,7 +179,7 @@ class ApplicationTest {
             ProjectUser("uid-owner", "owner", "Owner", "owner@example.test")
         )
         application {
-            module(projectRepository = projectRepository, authTokenVerifier = testVerifier)
+            module(authTokenVerifier = testVerifier)
         }
         val authHeader = HttpHeaders.Authorization to "Bearer owner-token"
 
@@ -395,7 +396,6 @@ class ApplicationTest {
         val projectRepository = InMemoryProjectRepository()
         application {
             module(
-                projectRepository = projectRepository,
                 authTokenVerifier = testVerifier
             )
         }

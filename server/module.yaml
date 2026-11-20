@@ -6,6 +6,9 @@ dependencies:
   - $libs.kotlinx.serialization.json
   - $libs.kotlinx.coroutines.core
   - $libs.firebase.admin
+  - $ktor.server.callLogging
+  # Optional: adds correlation/trace IDs to every request log
+  - $ktor.server.callId
   - $ktor.server.core
   - $ktor.server.config.yaml
   - $ktor.server.netty

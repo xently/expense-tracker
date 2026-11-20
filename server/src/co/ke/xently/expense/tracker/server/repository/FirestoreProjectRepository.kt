@@ -24,36 +24,49 @@ class FirestoreProjectRepository(
 ) : ProjectRepository {
     private val json = Json { ignoreUnknownKeys = true }
 
-    override suspend fun registerUser(user: ProjectUser): RegistrationResult = withContext(Dispatchers.IO) {
-        val db = firestoreProvider()
-        val normalized = user.copy(username = normalizeUsername(user.username))
-        val userRef = db.collection(USERS).document(normalized.id)
-        val usernameRef = db.collection(USERNAMES).document(indexId(normalized.username))
-        db.runTransaction { transaction ->
-            val existingUser = transaction.get(userRef).get()
-            if (existingUser.exists()) {
-                val registered = existingUser.decode<ProjectUser>()
-                    ?: error("Stored user ${normalized.id} is invalid")
-                return@runTransaction RegistrationResult(RegistrationStatus.ALREADY_REGISTERED, registered)
-            }
-            if (transaction.get(usernameRef).get().exists()) {
-                return@runTransaction RegistrationResult(RegistrationStatus.USERNAME_TAKEN, null)
-            }
-            transaction.set(userRef, payload(normalized))
-            transaction.set(usernameRef, mapOf("username" to normalized.username, "userId" to normalized.id))
-            RegistrationResult(RegistrationStatus.CREATED, normalized)
-        }.get()
-    }
+    override suspend fun registerUser(user: ProjectUser): RegistrationResult =
+        withContext(Dispatchers.IO) {
+            val db = firestoreProvider()
+            val normalized = user.copy(username = normalizeUsername(user.username))
+            val userRef = db.collection(USERS).document(normalized.id)
+            val usernameRef = db.collection(USERNAMES).document(indexId(normalized.username))
+            db.runTransaction { transaction ->
+                val existingUser = transaction.get(userRef).get()
+                if (existingUser.exists()) {
+                    val registered = existingUser.decode<ProjectUser>()
+                        ?: error("Stored user ${normalized.id} is invalid")
+                    return@runTransaction RegistrationResult(
+                        RegistrationStatus.ALREADY_REGISTERED,
+                        registered
+                    )
+                }
+                if (transaction.get(usernameRef).get().exists()) {
+                    return@runTransaction RegistrationResult(
+                        RegistrationStatus.USERNAME_TAKEN,
+                        null
+                    )
+                }
+                transaction.set(userRef, payload(normalized))
+                transaction.set(
+                    usernameRef,
+                    mapOf("username" to normalized.username, "userId" to normalized.id)
+                )
+                RegistrationResult(RegistrationStatus.CREATED, normalized)
+            }.get()
+        }
 
     override suspend fun getUserById(userId: String): ProjectUser? = withContext(Dispatchers.IO) {
         firestoreProvider().collection(USERS).document(userId).get().get().decode()
     }
 
-    override suspend fun getUserByUsername(username: String): ProjectUser? = withContext(Dispatchers.IO) {
-        val db = firestoreProvider()
-        val usernameDoc = db.collection(USERNAMES).document(indexId(normalizeUsername(username))).get().get()
-        usernameDoc.getString("userId")?.let { db.collection(USERS).document(it).get().get().decode() }
-    }
+    override suspend fun getUserByUsername(username: String): ProjectUser? =
+        withContext(Dispatchers.IO) {
+            val db = firestoreProvider()
+            val usernameDoc =
+                db.collection(USERNAMES).document(indexId(normalizeUsername(username))).get().get()
+            usernameDoc.getString("userId")
+                ?.let { db.collection(USERS).document(it).get().get().decode() }
+        }
 
     override suspend fun createProject(
         ownerUserId: String,
@@ -88,24 +101,31 @@ class FirestoreProjectRepository(
                 userSnapshot.decode<ProjectUser>() ?: error("Stored user $ownerUserId is invalid")
                 transaction.set(projectRef, payload(project))
                 transaction.set(membershipRef, membershipData(membership))
-                transaction.update(userRef, "projectIds", (userSnapshot.get("projectIds").stringList() + project.id).distinct())
+                transaction.update(
+                    userRef,
+                    "projectIds",
+                    (userSnapshot.get("projectIds").stringList() + project.id).distinct()
+                )
                 project
             }.get()
         }
 
-    override suspend fun getProjectsForUser(userId: String): List<Project> = withContext(Dispatchers.IO) {
-        val db = firestoreProvider()
-        val user = db.collection(USERS).document(userId).get().get()
-        if (!user.exists()) return@withContext emptyList()
-        user.get("projectIds").stringList().mapNotNull { id ->
-            db.collection(PROJECTS).document(id).get().get().decode<Project>()
-        }.sortedBy { it.name.lowercase() }
-    }
+    override suspend fun getProjectsForUser(userId: String): List<Project> =
+        withContext(Dispatchers.IO) {
+            val db = firestoreProvider()
+            val user = db.collection(USERS).document(userId).get().get()
+            if (!user.exists()) return@withContext emptyList()
+            user.get("projectIds").stringList().mapNotNull { id ->
+                db.collection(PROJECTS).document(id).get().get().decode<Project>()
+            }.sortedBy { it.name.lowercase() }
+        }
 
     override suspend fun getProjectForMember(projectId: String, userId: String): Project? =
         withContext(Dispatchers.IO) {
             val projectRef = firestoreProvider().collection(PROJECTS).document(projectId)
-            if (!projectRef.collection(MEMBERSHIPS).document(userId).get().get().exists()) return@withContext null
+            if (!projectRef.collection(MEMBERSHIPS).document(userId).get().get()
+                    .exists()
+            ) return@withContext null
             projectRef.get().get().decode()
         }
 
@@ -120,8 +140,9 @@ class FirestoreProjectRepository(
         }
         projectRef.collection(MEMBERSHIPS).get().get().documents.mapNotNull { membershipDoc ->
             val membership = membershipDoc.decodeMembership() ?: return@mapNotNull null
-            val member = db.collection(USERS).document(membership.userId).get().get().decode<ProjectUser>()
-                ?: return@mapNotNull null
+            val member =
+                db.collection(USERS).document(membership.userId).get().get().decode<ProjectUser>()
+                    ?: return@mapNotNull null
             membership to member
         }
     }
@@ -139,8 +160,11 @@ class FirestoreProjectRepository(
         db.runTransaction { transaction ->
             val projectDoc = transaction.get(projectRef).get()
             if (!projectDoc.exists()) return@runTransaction InviteResult(InviteStatus.PROJECT_NOT_FOUND)
-            val project = projectDoc.decode<Project>() ?: error("Stored project $projectId is invalid")
-            if (project.ownerUserId != inviterUserId) return@runTransaction InviteResult(InviteStatus.NOT_OWNER)
+            val project =
+                projectDoc.decode<Project>() ?: error("Stored project $projectId is invalid")
+            if (project.ownerUserId != inviterUserId) return@runTransaction InviteResult(
+                InviteStatus.NOT_OWNER
+            )
             val inviterDoc = transaction.get(inviterRef).get()
             val usernameDoc = transaction.get(usernameRef).get()
             if (!inviterDoc.exists() || !usernameDoc.exists()) {
@@ -150,7 +174,8 @@ class FirestoreProjectRepository(
             if (inviteeId == inviterUserId) return@runTransaction InviteResult(InviteStatus.SELF_INVITE)
             val inviteeRef = db.collection(USERS).document(inviteeId)
             val memberRef = projectRef.collection(MEMBERSHIPS).document(inviteeId)
-            val pendingRef = db.collection(PENDING_INVITATIONS).document(indexId("$projectId:$inviteeId"))
+            val pendingRef =
+                db.collection(PENDING_INVITATIONS).document(indexId("$projectId:$inviteeId"))
             val inviteeDoc = transaction.get(inviteeRef).get()
             if (!inviteeDoc.exists()) return@runTransaction InviteResult(InviteStatus.USER_NOT_FOUND)
             if (transaction.get(memberRef).get().exists()) {
@@ -159,8 +184,10 @@ class FirestoreProjectRepository(
             if (transaction.get(pendingRef).get().exists()) {
                 return@runTransaction InviteResult(InviteStatus.DUPLICATE_PENDING)
             }
-            val inviter = inviterDoc.decode<ProjectUser>() ?: error("Stored user $inviterUserId is invalid")
-            val invitee = inviteeDoc.decode<ProjectUser>() ?: error("Stored user $inviteeId is invalid")
+            val inviter =
+                inviterDoc.decode<ProjectUser>() ?: error("Stored user $inviterUserId is invalid")
+            val invitee =
+                inviteeDoc.decode<ProjectUser>() ?: error("Stored user $inviteeId is invalid")
             val invitation = ProjectInvitation(
                 id = invitationRef.id,
                 projectId = project.id,
@@ -180,7 +207,8 @@ class FirestoreProjectRepository(
 
     override suspend fun getInvitationsForUser(userId: String): List<ProjectInvitation> =
         withContext(Dispatchers.IO) {
-            firestoreProvider().collection(INVITATIONS).whereEqualTo("inviteeUserId", userId).get().get()
+            firestoreProvider().collection(INVITATIONS).whereEqualTo("inviteeUserId", userId).get()
+                .get()
                 .documents.mapNotNull { it.decodeInvitation() }
                 .sortedByDescending { it.createdAtEpochMs }
         }
@@ -194,13 +222,19 @@ class FirestoreProjectRepository(
         val invitationRef = db.collection(INVITATIONS).document(invitationId)
         db.runTransaction { transaction ->
             val invitationDoc = transaction.get(invitationRef).get()
-            if (!invitationDoc.exists()) return@runTransaction InvitationResponseResult(InvitationResponseStatus.NOT_FOUND)
-            val invitation = invitationDoc.decodeInvitation() ?: error("Stored invitation $invitationId is invalid")
+            if (!invitationDoc.exists()) return@runTransaction InvitationResponseResult(
+                InvitationResponseStatus.NOT_FOUND
+            )
+            val invitation = invitationDoc.decodeInvitation()
+                ?: error("Stored invitation $invitationId is invalid")
             if (invitation.inviteeUserId != userId) {
                 return@runTransaction InvitationResponseResult(InvitationResponseStatus.NOT_INVITEE)
             }
             if (invitation.status != ProjectInvitationStatus.PENDING) {
-                return@runTransaction InvitationResponseResult(InvitationResponseStatus.ALREADY_RESPONDED, invitation)
+                return@runTransaction InvitationResponseResult(
+                    InvitationResponseStatus.ALREADY_RESPONDED,
+                    invitation
+                )
             }
             val projectRef = db.collection(PROJECTS).document(invitation.projectId)
             val userRef = db.collection(USERS).document(userId)
@@ -239,11 +273,16 @@ class FirestoreProjectRepository(
             if (!projectRef.collection(MEMBERSHIPS).document(userId).get().get().exists()) {
                 return@withContext null
             }
-            projectRef.collection(EXPENSES).get().get().documents.mapNotNull { it.decode<Expense>() }
+            projectRef.collection(EXPENSES).get()
+                .get().documents.mapNotNull { it.decode<Expense>() }
                 .sortedByDescending { it.transactionDate }
         }
 
-    override suspend fun createExpense(projectId: String, userId: String, expense: Expense): Expense? =
+    override suspend fun createExpense(
+        projectId: String,
+        userId: String,
+        expense: Expense
+    ): Expense? =
         withContext(Dispatchers.IO) {
             val db = firestoreProvider()
             val projectRef = db.collection(PROJECTS).document(projectId)
@@ -273,18 +312,30 @@ class FirestoreProjectRepository(
                             .decode<ProjectUser>()
                     }
                     .map { member ->
-                        co.ke.xently.expense.tracker.model.Partner(member.id, member.displayName, member.email)
+                        co.ke.xently.expense.tracker.model.Partner(
+                            member.id,
+                            member.displayName,
+                            member.email
+                        )
                     }
                 val authorizedExpense = expense.copy(
                     categoryName = categoryName,
-                    splits = ExpenseCalculator.calculateSplits(expense.totalAmount, expense.transactionDate, partners)
+                    splits = ExpenseCalculator.calculateSplits(
+                        expense.totalAmount,
+                        expense.transactionDate,
+                        partners
+                    )
                 )
                 transaction.set(expenseRef, payload(authorizedExpense))
                 authorizedExpense
             }.get()
         }
 
-    override suspend fun deleteExpense(projectId: String, userId: String, expenseId: String): Boolean? =
+    override suspend fun deleteExpense(
+        projectId: String,
+        userId: String,
+        expenseId: String
+    ): Boolean? =
         withContext(Dispatchers.IO) {
             val db = firestoreProvider()
             val projectRef = db.collection(PROJECTS).document(projectId)
@@ -305,7 +356,8 @@ class FirestoreProjectRepository(
             if (!projectRef.collection(MEMBERSHIPS).document(userId).get().get().exists()) {
                 return@withContext null
             }
-            projectRef.collection(TRANCHES).get().get().documents.mapNotNull { it.decode<TranchePayment>() }
+            projectRef.collection(TRANCHES).get()
+                .get().documents.mapNotNull { it.decode<TranchePayment>() }
                 .sortedByDescending { it.paymentDate }
         }
 
@@ -359,7 +411,8 @@ class FirestoreProjectRepository(
         "createdAtEpochMs" to invitation.createdAtEpochMs
     )
 
-    private fun Any?.stringList(): List<String> = (this as? List<*>)?.filterIsInstance<String>().orEmpty()
+    private fun Any?.stringList(): List<String> =
+        (this as? List<*>)?.filterIsInstance<String>().orEmpty()
 
     private fun normalizeUsername(username: String): String = username.trim().lowercase()
 

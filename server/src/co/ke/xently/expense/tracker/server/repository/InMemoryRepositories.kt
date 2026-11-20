@@ -116,6 +116,7 @@ class InMemoryRepositoryProvider : RepositoryProvider {
     override val trancheRepository: TranchePaymentRepository
     override val partnerRepository: PartnerRepository
     override val notificationRepository: NotificationRepository
+    override val projectRepository: ProjectRepository
 
     init {
         val initialPartners = listOf(
@@ -218,5 +219,6 @@ class InMemoryRepositoryProvider : RepositoryProvider {
         expenseRepository = InMemoryExpenseRepository(listOf(exp1, exp2, exp3, exp4))
         trancheRepository = InMemoryTrancheRepository(listOf(tranche1, tranche2))
         notificationRepository = InMemoryNotificationRepository()
+        projectRepository = InMemoryProjectRepository()
     }
 }

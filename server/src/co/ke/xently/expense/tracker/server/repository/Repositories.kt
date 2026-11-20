@@ -34,6 +34,7 @@ interface NotificationRepository {
 }
 
 interface RepositoryProvider {
+    val projectRepository: ProjectRepository
     val expenseRepository: ExpenseRepository
     val trancheRepository: TranchePaymentRepository
     val partnerRepository: PartnerRepository

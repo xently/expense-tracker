@@ -94,21 +94,21 @@ class OverdueNotificationManager(
         val dispatched = mutableListOf<AppNotification>()
         val monthName = asOfDate.month.name.lowercase().replaceFirstChar { it.uppercase() }
 
-        for (summary in summaries) {
-            if (summary.complianceStatus == ComplianceStatus.OVERDUE && summary.overdueAmount > 0.0) {
-                val partner = partners.firstOrNull { it.id == summary.partnerId }
-                val amountFormatted = summary.overdueAmount.toLong()
+        for ((partnerId, partnerName, _, _, _, _, _, overdueAmount, complianceStatus) in summaries) {
+            if (complianceStatus == ComplianceStatus.OVERDUE && overdueAmount > 0.0) {
+                val partner = partners.firstOrNull { it.id == partnerId }
+                val amountFormatted = overdueAmount.toLong()
                 val title = "Overdue Farming Expense Share"
                 val message =
                     "Reminder: Your farming expense share of KES $amountFormatted for $monthName is past due"
 
                 val notification = AppNotification(
                     id = "notif-${UUID.randomUUID()}",
-                    partnerId = summary.partnerId,
-                    partnerName = summary.partnerName,
+                    partnerId = partnerId,
+                    partnerName = partnerName,
                     title = title,
                     message = message,
-                    amountOverdue = summary.overdueAmount,
+                    amountOverdue = overdueAmount,
                     monthYear = "$monthName ${asOfDate.year}",
                     timestampEpochMs = System.currentTimeMillis(),
                     isSent = true
@@ -121,8 +121,8 @@ class OverdueNotificationManager(
                     title = title,
                     body = message,
                     data = mapOf(
-                        "partnerId" to summary.partnerId,
-                        "overdueAmount" to summary.overdueAmount.toString(),
+                        "partnerId" to partnerId,
+                        "overdueAmount" to overdueAmount.toString(),
                         "monthYear" to "$monthName ${asOfDate.year}"
                     )
                 )
@@ -134,7 +134,7 @@ class OverdueNotificationManager(
 
                 // Broadcast real-time SSE event
                 eventBroadcaster.broadcast(ServerEvent.NotificationDispatched(savedNotif))
-                logger.info("Dispatched overdue reminder to ${summary.partnerName}: $message")
+                logger.info("Dispatched overdue reminder to $partnerName: $message")
             }
         }
 

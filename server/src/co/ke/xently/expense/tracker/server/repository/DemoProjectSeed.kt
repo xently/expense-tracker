@@ -20,15 +20,23 @@ suspend fun seedDemoWorkspace(repository: ProjectRepository): Project {
     listOf(vin, harrison, herman).forEach { repository.registerUser(it) }
 
     val project = requireNotNull(
-        repository.createProject(vin.id, "Sugarcane Planting Season", "Sample data for UI exploration")
+        repository.createProject(
+            vin.id,
+            "Sugarcane Planting Season",
+            "Sample data for UI exploration"
+        )
     )
     listOf(harrison, herman).forEach { partner ->
         val invite = repository.invitePartner(project.id, vin.id, partner.username)
         val invitation = requireNotNull(invite.invitation)
         check(invite.status == InviteStatus.CREATED)
         check(
-            repository.respondToInvitation(invitation.id, partner.id, accept = true).invitation?.status ==
-                ProjectInvitationStatus.ACCEPTED
+            repository.respondToInvitation(
+                invitation.id,
+                partner.id,
+                accept = true
+            ).invitation?.status ==
+                    ProjectInvitationStatus.ACCEPTED
         )
     }
 

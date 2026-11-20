@@ -20,19 +20,25 @@ class FirestoreProjectRepositoryTest {
     @Test
     fun persistsInvitationsAndProjectScopedFinance() = runBlocking {
         val emulatorHost = System.getenv("FIRESTORE_EMULATOR_HOST")
-        assumeTrue(!emulatorHost.isNullOrBlank(), "FIRESTORE_EMULATOR_HOST must point to a Firestore emulator")
+        assumeTrue(
+            !emulatorHost.isNullOrBlank(),
+            "FIRESTORE_EMULATOR_HOST must point to a Firestore emulator"
+        )
         val firestore = FirestoreOptions.getDefaultInstance().toBuilder()
             .setProjectId("expense-tracker-tests")
             .setHost(checkNotNull(emulatorHost))
             .setCredentials(
                 GoogleCredentials.create(
-                    AccessToken("firestore-emulator-token", Date(System.currentTimeMillis() + 60_000))
+                    AccessToken(
+                        "firestore-emulator-token",
+                        Date(System.currentTimeMillis() + 60_000)
+                    )
                 )
             )
             .build()
             .service
 
-        try {
+        firestore.use { firestore ->
             val repository = FirestoreProjectRepository { firestore }
             val owner = user("owner")
             val invitee = user("invitee")
@@ -76,7 +82,9 @@ class FirestoreProjectRepositoryTest {
                 InvitationResponseStatus.UPDATED,
                 repository.respondToInvitation(invitation.id, invitee.id, accept = true).status
             )
-            assertEquals(listOf(project.id), repository.getProjectsForUser(invitee.id).map { it.id })
+            assertEquals(
+                listOf(project.id),
+                repository.getProjectsForUser(invitee.id).map { it.id })
 
             val expense = assertNotNull(
                 repository.createExpense(
@@ -125,22 +133,23 @@ class FirestoreProjectRepositoryTest {
                 listOf("Seedlings"),
                 freshRepository.getProjectForMember(otherProject.id, owner.id)?.expenseCategories
             )
-            assertEquals(listOf(expense.id), freshRepository.getExpenses(project.id, invitee.id)?.map { it.id })
+            assertEquals(
+                listOf(expense.id),
+                freshRepository.getExpenses(project.id, invitee.id)?.map { it.id })
             assertEquals(
                 "Soil testing",
                 freshRepository.getExpenses(project.id, invitee.id)?.single()?.categoryName
             )
             assertEquals(1, freshRepository.getTranches(project.id, invitee.id)?.size)
             assertNull(freshRepository.getExpenses(project.id, stranger.id))
-        } finally {
-            firestore.close()
         }
     }
 
-    private fun user(id: String, username: String = "$id-${System.nanoTime()}"): ProjectUser = ProjectUser(
-        id = "$id-${System.nanoTime()}",
-        username = username,
-        displayName = id,
-        email = "$id@example.com"
-    )
+    private fun user(id: String, username: String = "$id-${System.nanoTime()}"): ProjectUser =
+        ProjectUser(
+            id = "$id-${System.nanoTime()}",
+            username = username,
+            displayName = id,
+            email = "$id@example.com"
+        )
 }
