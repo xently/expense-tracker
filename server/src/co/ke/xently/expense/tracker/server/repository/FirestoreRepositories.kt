@@ -104,15 +104,13 @@ class FirestoreExpenseRepository(
 }
 
 class FirestoreTrancheRepository(
-    private val firestoreProvider: () -> Firestore? = {
-        runCatching { FirestoreClient.getFirestore() }.getOrNull()
+    private val firestoreProvider: () -> Firestore = {
+        FirestoreClient.getFirestore()
     }
 ) : TranchePaymentRepository {
 
-    private val fallback = InMemoryTrancheRepository()
-
     override suspend fun getAll(): List<TranchePayment> = withContext(Dispatchers.IO) {
-        val db = firestoreProvider() ?: return@withContext fallback.getAll()
+        val db = firestoreProvider()
         val snapshot = db.collection("tranches").get().get()
         snapshot.documents.mapNotNull { doc ->
             runCatching {
@@ -130,7 +128,7 @@ class FirestoreTrancheRepository(
     }
 
     override suspend fun getById(id: String): TranchePayment? = withContext(Dispatchers.IO) {
-        val db = firestoreProvider() ?: return@withContext fallback.getById(id)
+        val db = firestoreProvider()
         val doc = db.collection("tranches").document(id).get().get()
         if (!doc.exists()) return@withContext null
         TranchePayment(
@@ -146,7 +144,7 @@ class FirestoreTrancheRepository(
 
     override suspend fun create(payment: TranchePayment): TranchePayment =
         withContext(Dispatchers.IO) {
-            val db = firestoreProvider() ?: return@withContext fallback.create(payment)
+            val db = firestoreProvider()
             val data = mapOf(
                 "partnerId" to payment.partnerId,
                 "amount" to payment.amount,
@@ -161,7 +159,7 @@ class FirestoreTrancheRepository(
 
     override suspend fun getByPartnerId(partnerId: String): List<TranchePayment> =
         withContext(Dispatchers.IO) {
-            val db = firestoreProvider() ?: return@withContext fallback.getByPartnerId(partnerId)
+            val db = firestoreProvider()
             val snapshot =
                 db.collection("tranches").whereEqualTo("partnerId", partnerId).get().get()
             snapshot.documents.mapNotNull { doc ->
@@ -180,22 +178,20 @@ class FirestoreTrancheRepository(
         }
 
     override suspend fun delete(id: String): Boolean = withContext(Dispatchers.IO) {
-        val db = firestoreProvider() ?: return@withContext fallback.delete(id)
+        val db = firestoreProvider()
         db.collection("tranches").document(id).delete().get()
         true
     }
 }
 
 class FirestorePartnerRepository(
-    private val firestoreProvider: () -> Firestore? = {
-        runCatching { FirestoreClient.getFirestore() }.getOrNull()
+    private val firestoreProvider: () -> Firestore = {
+        FirestoreClient.getFirestore()
     }
 ) : PartnerRepository {
 
-    private val fallback = InMemoryPartnerRepository()
-
     override suspend fun getAll(): List<Partner> = withContext(Dispatchers.IO) {
-        val db = firestoreProvider() ?: return@withContext fallback.getAll()
+        val db = firestoreProvider()
         val snapshot = db.collection("partners").get().get()
         snapshot.documents.mapNotNull { doc ->
             runCatching {
@@ -211,7 +207,7 @@ class FirestorePartnerRepository(
     }
 
     override suspend fun getById(id: String): Partner? = withContext(Dispatchers.IO) {
-        val db = firestoreProvider() ?: return@withContext fallback.getById(id)
+        val db = firestoreProvider()
         val doc = db.collection("partners").document(id).get().get()
         if (!doc.exists()) return@withContext null
         Partner(
@@ -224,7 +220,7 @@ class FirestorePartnerRepository(
     }
 
     override suspend fun save(partner: Partner): Partner = withContext(Dispatchers.IO) {
-        val db = firestoreProvider() ?: return@withContext fallback.save(partner)
+        val db = firestoreProvider()
         val data = mapOf(
             "name" to partner.name,
             "email" to partner.email,
@@ -237,15 +233,13 @@ class FirestorePartnerRepository(
 }
 
 class FirestoreNotificationRepository(
-    private val firestoreProvider: () -> Firestore? = {
-        runCatching { FirestoreClient.getFirestore() }.getOrNull()
+    private val firestoreProvider: () -> Firestore = {
+        FirestoreClient.getFirestore()
     }
 ) : NotificationRepository {
 
-    private val fallback = InMemoryNotificationRepository()
-
     override suspend fun getAll(): List<AppNotification> = withContext(Dispatchers.IO) {
-        val db = firestoreProvider() ?: return@withContext fallback.getAll()
+        val db = firestoreProvider()
         val snapshot = db.collection("notifications").get().get()
         snapshot.documents.mapNotNull { doc ->
             runCatching {
@@ -267,7 +261,7 @@ class FirestoreNotificationRepository(
 
     override suspend fun create(notification: AppNotification): AppNotification =
         withContext(Dispatchers.IO) {
-            val db = firestoreProvider() ?: return@withContext fallback.create(notification)
+            val db = firestoreProvider()
             val data = mapOf(
                 "partnerId" to notification.partnerId,
                 "partnerName" to notification.partnerName,
@@ -285,7 +279,7 @@ class FirestoreNotificationRepository(
 
     override suspend fun getByPartnerId(partnerId: String): List<AppNotification> =
         withContext(Dispatchers.IO) {
-            val db = firestoreProvider() ?: return@withContext fallback.getByPartnerId(partnerId)
+            val db = firestoreProvider()
             val snapshot =
                 db.collection("notifications").whereEqualTo("partnerId", partnerId).get().get()
             snapshot.documents.mapNotNull { doc ->
@@ -307,7 +301,9 @@ class FirestoreNotificationRepository(
         }
 }
 
-class FirestoreRepositoryProvider(firestore: Firestore? = null) : RepositoryProvider {
+class FirestoreRepositoryProvider(firestore: Firestore = FirestoreClient.getFirestore()) :
+    RepositoryProvider {
+    override val projectRepository: ProjectRepository = FirestoreProjectRepository { firestore }
     override val expenseRepository: ExpenseRepository = FirestoreExpenseRepository { firestore }
     override val trancheRepository: TranchePaymentRepository =
         FirestoreTrancheRepository { firestore }

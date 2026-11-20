@@ -55,6 +55,7 @@ interface ProjectRepository {
         description: String,
         expenseCategories: List<String> = emptyList()
     ): Project?
+
     suspend fun getProjectsForUser(userId: String): List<Project>
     suspend fun getProjectForMember(projectId: String, userId: String): Project?
     suspend fun getMemberships(
