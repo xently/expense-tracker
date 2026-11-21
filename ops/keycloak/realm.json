@@ -1,0 +1,570 @@
+{
+  "realm": "xently",
+  "enabled": true,
+  "sslRequired": "none",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "resetPasswordAllowed": true,
+  "requiredActions": [
+    {
+      "alias": "VERIFY_EMAIL",
+      "name": "Verify Email",
+      "providerId": "VERIFY_EMAIL",
+      "enabled": false,
+      "defaultAction": false
+    },
+    {
+      "alias": "UPDATE_PASSWORD",
+      "name": "Update Password",
+      "providerId": "UPDATE_PASSWORD",
+      "enabled": false,
+      "defaultAction": false
+    },
+    {
+      "alias": "CONFIGURE_TOTP",
+      "name": "Configure OTP",
+      "providerId": "CONFIGURE_TOTP",
+      "enabled": false,
+      "defaultAction": false
+    },
+    {
+      "alias": "UPDATE_PROFILE",
+      "name": "Update Profile",
+      "providerId": "UPDATE_PROFILE",
+      "enabled": false,
+      "defaultAction": false
+    }
+  ],
+  "roles": {
+    "realm": [
+      {
+        "name": "CREATOR",
+        "description": "Creator role"
+      },
+      {
+        "name": "ADMIN",
+        "description": "Administrator role"
+      },
+      {
+        "name": "USER",
+        "description": "Regular user role"
+      }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "test-client",
+      "secret": "test-secret",
+      "enabled": true,
+      "publicClient": false,
+      "directAccessGrantsEnabled": true,
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": true,
+      "protocol": "openid-connect",
+      "protocolMappers": [
+        {
+          "name": "user-id-mapper",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-property-mapper",
+          "consentRequired": false,
+          "config": {
+            "userinfo.token.claim": "true",
+            "user.attribute": "id",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "claim.name": "sub",
+            "jsonType.label": "String"
+          }
+        }
+      ],
+      "defaultClientScopes": [
+        "openid",
+        "email",
+        "profile",
+        "roles",
+        "web-origins"
+      ],
+      "optionalClientScopes": [
+        "business.create",
+        "business.read",
+        "business.update",
+        "business.delete",
+        "business.admin",
+        "branch.create",
+        "branch.read",
+        "branch.update",
+        "branch.delete",
+        "branch.admin",
+        "product.create",
+        "product.read",
+        "product.update",
+        "product.delete",
+        "product.admin",
+        "review-parameter.create",
+        "review-parameter.read",
+        "review-parameter.update",
+        "review-parameter.delete",
+        "review-parameter.admin",
+        "offline_access"
+      ],
+      "attributes": {
+        "access.token.lifespan": "300"
+      },
+      "redirectUris": [
+        "*"
+      ],
+      "webOrigins": [
+        "*"
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "creator",
+      "firstName": "Creator",
+      "lastName": "User",
+      "email": "creator@example.com",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "pass creator word",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "default-roles-test",
+        "CREATOR"
+      ]
+    },
+    {
+      "username": "admin",
+      "firstName": "Admin",
+      "lastName": "User",
+      "email": "admin@example.com",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "pass admin word",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "default-roles-test",
+        "ADMIN"
+      ]
+    },
+    {
+      "username": "guest",
+      "firstName": "Guest",
+      "lastName": "User",
+      "email": "guest@example.com",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "pass guest word",
+          "temporary": false
+        }
+      ],
+      "realmRoles": []
+    },
+    {
+      "username": "john.doe",
+      "firstName": "John",
+      "lastName": "Doe",
+      "email": "john.doe@example.com",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "pass john.doe word",
+          "temporary": false
+        }
+      ],
+      "realmRoles": []
+    },
+    {
+      "username": "jane.doe",
+      "firstName": "Jane",
+      "lastName": "Doe",
+      "email": "jane.doe@example.com",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "pass jane.doe word",
+          "temporary": false
+        }
+      ],
+      "realmRoles": []
+    },
+    {
+      "username": "leo.messi",
+      "firstName": "Leo",
+      "lastName": "Messi",
+      "email": "leo.messi@example.com",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "pass leo.messi word",
+          "temporary": false
+        }
+      ],
+      "realmRoles": []
+    },
+    {
+      "username": "hansi.flick",
+      "firstName": "Hansi",
+      "lastName": "Flick",
+      "email": "hansi.flick@example.com",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "pass hansi.flick word",
+          "temporary": false
+        }
+      ],
+      "realmRoles": []
+    },
+    {
+      "username": "harrison",
+      "firstName": "Harrison",
+      "lastName": "Orinda",
+      "email": "harrison@example.com",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "pass harrison word",
+          "temporary": false
+        }
+      ],
+      "realmRoles": []
+    }
+  ],
+  "clientScopes": [
+    {
+      "name": "business.create",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "true",
+        "consent.screen.text": "Create Businesses"
+      }
+    },
+    {
+      "name": "business.read",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "true",
+        "consent.screen.text": "Read Business Details"
+      }
+    },
+    {
+      "name": "business.update",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "true",
+        "consent.screen.text": "Update Business Details"
+      }
+    },
+    {
+      "name": "business.delete",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "true",
+        "consent.screen.text": "Delete Business Details"
+      }
+    },
+    {
+      "name": "business.admin",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "true",
+        "consent.screen.text": "Business Admin"
+      }
+    },
+    {
+      "name": "branch.create",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "true",
+        "consent.screen.text": "Create Branches"
+      }
+    },
+    {
+      "name": "branch.read",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "true",
+        "consent.screen.text": "Read Branch Details"
+      }
+    },
+    {
+      "name": "branch.update",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "true",
+        "consent.screen.text": "Update Branch Details"
+      }
+    },
+    {
+      "name": "branch.delete",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "true",
+        "consent.screen.text": "Delete Branch Details"
+      }
+    },
+    {
+      "name": "branch.admin",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "true",
+        "consent.screen.text": "Branch Admin"
+      }
+    },
+    {
+      "name": "product.create",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "true",
+        "consent.screen.text": "Create Products"
+      }
+    },
+    {
+      "name": "product.read",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "true",
+        "consent.screen.text": "Read Product Details"
+      }
+    },
+    {
+      "name": "product.update",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "true",
+        "consent.screen.text": "Update Product Details"
+      }
+    },
+    {
+      "name": "product.delete",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "true",
+        "consent.screen.text": "Delete Product Details"
+      }
+    },
+    {
+      "name": "product.admin",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "true",
+        "consent.screen.text": "Product Admin"
+      }
+    },
+    {
+      "name": "review-parameter.create",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "true",
+        "consent.screen.text": "Create Products"
+      }
+    },
+    {
+      "name": "review-parameter.read",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "true",
+        "consent.screen.text": "Read Product Details"
+      }
+    },
+    {
+      "name": "review-parameter.update",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "true",
+        "consent.screen.text": "Update Product Details"
+      }
+    },
+    {
+      "name": "review-parameter.delete",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "true",
+        "consent.screen.text": "Delete Product Details"
+      }
+    },
+    {
+      "name": "review-parameter.admin",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "true",
+        "consent.screen.text": "Review Parameter Admin"
+      }
+    }
+  ],
+  "scopeMappings": [
+    {
+      "clientScope": "business.create",
+      "roles": [
+        "ADMIN",
+        "CREATOR"
+      ]
+    },
+    {
+      "clientScope": "business.read",
+      "roles": [
+        "ADMIN",
+        "USER"
+      ]
+    },
+    {
+      "clientScope": "business.update",
+      "roles": [
+        "ADMIN"
+      ]
+    },
+    {
+      "clientScope": "business.delete",
+      "roles": [
+        "ADMIN"
+      ]
+    },
+    {
+      "clientScope": "business.admin",
+      "roles": [
+        "ADMIN"
+      ]
+    },
+    {
+      "clientScope": "branch.create",
+      "roles": [
+        "ADMIN",
+        "CREATOR"
+      ]
+    },
+    {
+      "clientScope": "branch.read",
+      "roles": [
+        "ADMIN",
+        "USER"
+      ]
+    },
+    {
+      "clientScope": "branch.update",
+      "roles": [
+        "ADMIN"
+      ]
+    },
+    {
+      "clientScope": "branch.delete",
+      "roles": [
+        "ADMIN"
+      ]
+    },
+    {
+      "clientScope": "branch.admin",
+      "roles": [
+        "ADMIN"
+      ]
+    },
+    {
+      "clientScope": "product.create",
+      "roles": [
+        "ADMIN",
+        "CREATOR"
+      ]
+    },
+    {
+      "clientScope": "product.read",
+      "roles": [
+        "ADMIN",
+        "USER"
+      ]
+    },
+    {
+      "clientScope": "product.update",
+      "roles": [
+        "ADMIN"
+      ]
+    },
+    {
+      "clientScope": "product.delete",
+      "roles": [
+        "ADMIN"
+      ]
+    },
+    {
+      "clientScope": "product.admin",
+      "roles": [
+        "ADMIN"
+      ]
+    },
+    {
+      "clientScope": "review-parameter.create",
+      "roles": [
+        "ADMIN",
+        "CREATOR"
+      ]
+    },
+    {
+      "clientScope": "review-parameter.read",
+      "roles": [
+        "ADMIN",
+        "USER"
+      ]
+    },
+    {
+      "clientScope": "review-parameter.update",
+      "roles": [
+        "ADMIN"
+      ]
+    },
+    {
+      "clientScope": "review-parameter.delete",
+      "roles": [
+        "ADMIN"
+      ]
+    },
+    {
+      "clientScope": "review-parameter.admin",
+      "roles": [
+        "ADMIN"
+      ]
+    }
+  ]
+}

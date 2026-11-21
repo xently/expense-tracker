@@ -1,0 +1,24 @@
+services:
+  mail:
+    extends:
+      file: compose.ide.yaml
+      service: mail
+
+  database:
+    extends:
+      file: compose.ide.yaml
+      service: database
+    ports:
+      - "5432:5432"
+
+  keycloak-database:
+    extends:
+      file: compose.ide.yaml
+      service: keycloak-database
+    ports:
+      - "5433:5432"
+
+  keycloak:
+    extends:
+      file: compose.ide.yaml
+      service: keycloak
