@@ -9,4 +9,6 @@ dependencies:
 
 settings:
   kotlin:
-    serialization: enabled
+    serialization:
+      enabled: true
+      version: 1.13.0
