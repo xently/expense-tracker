@@ -24,7 +24,9 @@ dependencies:
 settings:
   ktor: enabled
   kotlin:
-    serialization: enabled
+    serialization:
+      enabled: true
+      version: 1.13.0
   jvm:
     mainClass: co.ke.xently.expense.tracker.server.ApplicationKt
 
