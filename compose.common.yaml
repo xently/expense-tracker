@@ -1,0 +1,61 @@
+services:
+  mail:
+    image: maildev/maildev:3.0.0
+    labels:
+      org.springframework.boot.ignore: "true" # Do not auto-wire
+    ports:
+      - "${MAIL_PORT:-1025}:1025"
+      - "${MAIL_UI_PORT:-1080}:1080"
+
+  database:
+    image: timescale/timescaledb-ha:pg18
+    labels:
+      #org.springframework.boot.service-connection: "postgres"
+      org.springframework.boot.ignore: "true" # Do not auto-wire as a DataSource for app tests
+    healthcheck:
+      test: [ "CMD-SHELL", "psql test test --command=\"SELECT 1;\"" ]
+      interval: 5s
+      timeout: 15s
+      retries: 5
+    environment:
+      POSTGRES_DB: "test"
+      POSTGRES_USER: "test"
+      POSTGRES_PASSWORD: "test"
+
+  keycloak-database:
+    extends:
+      service: database
+
+  keycloak:
+    image: ghcr.io/xently/keycloak:26.6.0
+    depends_on:
+      keycloak-database:
+        condition: service_healthy
+    ports:
+      #- "8443:8443"
+      - "8180:8080"
+    environment:
+      # See - https://www.keycloak.org/server/all-config
+      # This allows Keycloak to be accessed via HTTP, which is common
+      # inside a cluster where a separate Ingress handles TLS termination.
+      KC_HTTP_ENABLED: "true"
+      # In this explorative setup, no strict hostname is set.
+      # For production environments, set a hostname for a secure setup.
+      KC_HOSTNAME_STRICT: "false"
+      # Keycloak 26.x (Hostname v2)
+      # When providing hostnames in v2, they must be valid URLs (including protocol and port)
+      KC_HOSTNAME: "http://localhost:8180"
+      KC_HOSTNAME_ADMIN: "http://localhost:8180"
+      # hostname-strict-https is deprecated but still needed to relax SSL for non-localhost IPs
+      KC_HOSTNAME_STRICT_HTTPS: "false"
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_PROXY_HEADERS: "xforwarded"
+      #KC_HTTPS_CERTIFICATE_FILE: "/opt/keycloak/conf/server.crt.pem"
+      #KC_HTTPS_CERTIFICATE_KEY_FILE: "/opt/keycloak/conf/server.key.pem"
+      KC_DB_URL: "jdbc:postgresql://keycloak-database:5432/test"
+      KC_DB_USERNAME: "test"
+      KC_DB_PASSWORD: "test"
+      KC_BOOTSTRAP_ADMIN_USERNAME: "admin"
+      KC_BOOTSTRAP_ADMIN_PASSWORD: "admin"
+      JAVA_OPTS_KC_HEAP: "-XX:InitialRAMPercentage=1 -XX:MaxRAMPercentage=5"
+    command: start-dev --import-realm
