@@ -9,6 +9,7 @@ ktor:
     modules:
       - co.ke.xently.expense.tracker.server.ApplicationKt.mainModule
 app:
-  projectRepository: firestore
+  projectRepository: inmemory
+  demoMode: true
   enableLegacyFinanceRoutes: false
   firebaseProjectId: ""

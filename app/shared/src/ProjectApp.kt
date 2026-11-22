@@ -128,6 +128,7 @@ import org.koin.dsl.module
 import kotlin.reflect.KClass
 import kotlin.time.Clock
 import kotlin.time.Instant
+import kotlin.uuid.Uuid
 
 @Serializable
 internal sealed interface WorkspaceDestination : NavKey {
@@ -408,7 +409,7 @@ internal fun ExpenseDialog(
     var category by rememberSaveable { mutableStateOf(ExpenseCategory.MISCELLANEOUS) }
     val projectCategories = state.selectedProject?.expenseCategories.orEmpty()
     var categoryName by rememberSaveable { mutableStateOf(projectCategories.firstOrNull()) }
-    var payer by rememberSaveable { mutableStateOf(state.profile?.id.orEmpty()) }
+    var payer by rememberSaveable { mutableStateOf(state.profile?.id?.toString().orEmpty()) }
     var notes by rememberSaveable { mutableStateOf("") }
     var date by rememberSaveable { mutableStateOf(today()) }
     val save: () -> Unit = {
@@ -420,7 +421,7 @@ internal fun ExpenseDialog(
                     category = category,
                     amount = value,
                     date = date,
-                    payingPartnerId = payer,
+                    payingPartnerId = Uuid.parse(payer),
                     notes = notes,
                     categoryName = categoryName
                 )
@@ -444,7 +445,10 @@ internal fun ExpenseDialog(
                     .padding(horizontal = 24.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                Text(stringResource(Res.string.log_expense), style = MaterialTheme.typography.titleLarge)
+                Text(
+                    stringResource(Res.string.log_expense),
+                    style = MaterialTheme.typography.titleLarge
+                )
                 ExpenseFormFields(
                     state = state,
                     title = title,
@@ -622,7 +626,10 @@ internal fun TrancheDialog(
                     .padding(horizontal = 24.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                Text(stringResource(Res.string.record_tranche), style = MaterialTheme.typography.titleLarge)
+                Text(
+                    stringResource(Res.string.record_tranche),
+                    style = MaterialTheme.typography.titleLarge
+                )
                 TrancheFormFields(
                     amount = amount,
                     onAmountChange = { amount = it },
@@ -756,13 +763,13 @@ private fun PartnerPicker(
     var expanded by remember { mutableStateOf(false) }
     Box {
         OutlinedButton(onClick = { expanded = true }) {
-            Text("${stringResource(Res.string.paid_by)}: ${state.partners.firstOrNull { it.id == partnerId }?.name.orEmpty()}")
+            Text("${stringResource(Res.string.paid_by)}: ${state.partners.firstOrNull { it.id.toString() == partnerId }?.name.orEmpty()}")
         }
         DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
             state.partners.forEach { partner ->
                 DropdownMenuItem(
                     text = { Text(partner.name) },
-                    onClick = { onSelect(partner.id); expanded = false })
+                    onClick = { onSelect(partner.id.toString()); expanded = false })
             }
         }
     }

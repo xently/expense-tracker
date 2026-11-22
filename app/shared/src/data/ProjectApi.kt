@@ -31,6 +31,7 @@ import io.ktor.http.contentType
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlin.uuid.Uuid
 
 const val DEMO_ACCESS_TOKEN = "local-demo-token"
 
@@ -51,13 +52,13 @@ data class CreateExpensePayload(
     val totalAmount: Double,
     val currency: String = "KES",
     val transactionDate: String,
-    val payingPartnerId: String,
+    val payingPartnerId: Uuid,
     val notes: String = ""
 )
 
 @Serializable
 data class CreateTranchePayload(
-    val partnerId: String,
+    val partnerId: Uuid,
     val amount: Double,
     val paymentDate: String,
     val notes: String = "",
@@ -92,44 +93,44 @@ interface ProjectApi {
     suspend fun invite(
         baseUrl: String,
         token: String,
-        projectId: String,
+        projectId: Uuid,
         username: String
     ): ProjectInvitation
 
     suspend fun respondToInvitation(
         baseUrl: String,
         token: String,
-        invitationId: String,
+        invitationId: Uuid,
         accept: Boolean
     ): ProjectInvitation
 
     suspend fun getMembers(
         baseUrl: String,
         token: String,
-        projectId: String
+        projectId: Uuid
     ): List<ProjectMemberResponse>
 
-    suspend fun getExpenses(baseUrl: String, token: String, projectId: String): List<Expense>
+    suspend fun getExpenses(baseUrl: String, token: String, projectId: Uuid): List<Expense>
     suspend fun createExpense(
         baseUrl: String,
         token: String,
-        projectId: String,
+        projectId: Uuid,
         payload: CreateExpensePayload
     ): Expense
 
-    suspend fun deleteExpense(baseUrl: String, token: String, projectId: String, expenseId: String)
-    suspend fun getTranches(baseUrl: String, token: String, projectId: String): List<TranchePayment>
+    suspend fun deleteExpense(baseUrl: String, token: String, projectId: Uuid, expenseId: Uuid)
+    suspend fun getTranches(baseUrl: String, token: String, projectId: Uuid): List<TranchePayment>
     suspend fun createTranche(
         baseUrl: String,
         token: String,
-        projectId: String,
+        projectId: Uuid,
         payload: CreateTranchePayload
     ): TranchePayment
 
     suspend fun calculateRevenueSplit(
         baseUrl: String,
         token: String,
-        projectId: String,
+        projectId: Uuid,
         payload: RevenueSplitPayload
     ): SeasonRevenueCalculation
 }
@@ -187,7 +188,7 @@ class KtorProjectApi(
     override suspend fun invite(
         baseUrl: String,
         token: String,
-        projectId: String,
+        projectId: Uuid,
         username: String
     ): ProjectInvitation = client.post(url(baseUrl, "/projects/$projectId/invitations")) {
         authorize(token)
@@ -197,7 +198,7 @@ class KtorProjectApi(
     override suspend fun respondToInvitation(
         baseUrl: String,
         token: String,
-        invitationId: String,
+        invitationId: Uuid,
         accept: Boolean
     ): ProjectInvitation = client.post(url(baseUrl, "/invitations/$invitationId/respond")) {
         authorize(token)
@@ -207,21 +208,21 @@ class KtorProjectApi(
     override suspend fun getMembers(
         baseUrl: String,
         token: String,
-        projectId: String
+        projectId: Uuid
     ): List<ProjectMemberResponse> =
         client.get(url(baseUrl, "/projects/$projectId/members")) { authorize(token) }.decode()
 
     override suspend fun getExpenses(
         baseUrl: String,
         token: String,
-        projectId: String
+        projectId: Uuid
     ): List<Expense> =
         client.get(url(baseUrl, "/projects/$projectId/expenses")) { authorize(token) }.decode()
 
     override suspend fun createExpense(
         baseUrl: String,
         token: String,
-        projectId: String,
+        projectId: Uuid,
         payload: CreateExpensePayload
     ): Expense = client.post(url(baseUrl, "/projects/$projectId/expenses")) {
         authorize(token)
@@ -231,8 +232,8 @@ class KtorProjectApi(
     override suspend fun deleteExpense(
         baseUrl: String,
         token: String,
-        projectId: String,
-        expenseId: String
+        projectId: Uuid,
+        expenseId: Uuid
     ) {
         client.delete(url(baseUrl, "/projects/$projectId/expenses/$expenseId")) {
             authorize(token)
@@ -242,14 +243,14 @@ class KtorProjectApi(
     override suspend fun getTranches(
         baseUrl: String,
         token: String,
-        projectId: String
+        projectId: Uuid
     ): List<TranchePayment> =
         client.get(url(baseUrl, "/projects/$projectId/tranches")) { authorize(token) }.decode()
 
     override suspend fun createTranche(
         baseUrl: String,
         token: String,
-        projectId: String,
+        projectId: Uuid,
         payload: CreateTranchePayload
     ): TranchePayment = client.post(url(baseUrl, "/projects/$projectId/tranches")) {
         authorize(token)
@@ -259,7 +260,7 @@ class KtorProjectApi(
     override suspend fun calculateRevenueSplit(
         baseUrl: String,
         token: String,
-        projectId: String,
+        projectId: Uuid,
         payload: RevenueSplitPayload
     ): SeasonRevenueCalculation = client.post(url(baseUrl, "/projects/$projectId/revenue-split")) {
         authorize(token)

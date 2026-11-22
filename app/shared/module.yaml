@@ -45,11 +45,16 @@ dependencies@wasmJs:
   - io.ktor:ktor-client-js
 
 settings:
-  ktor: enabled
+  ktor:
+    enabled: true
+    version: 3.6.1
   kotlin:
     serialization:
       enabled: true
       version: 1.13.0
+    optIns:
+      - kotlin.uuid.ExperimentalUuidApi
+      - kotlin.js.ExperimentalWasmJsInterop
     ksp:
       processors:
         - androidx.room3:room3-compiler:3.1.0-alpha01

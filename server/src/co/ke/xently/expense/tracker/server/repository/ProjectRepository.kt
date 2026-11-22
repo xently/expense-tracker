@@ -11,7 +11,7 @@ import co.ke.xently.expense.tracker.model.ProjectUser
 import co.ke.xently.expense.tracker.model.TranchePayment
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import java.util.UUID
+import kotlin.uuid.Uuid
 
 enum class RegistrationStatus {
     CREATED,
@@ -47,42 +47,42 @@ data class InvitationResponseResult(
 
 interface ProjectRepository {
     suspend fun registerUser(user: ProjectUser): RegistrationResult
-    suspend fun getUserById(userId: String): ProjectUser?
+    suspend fun getUserById(userId: Uuid): ProjectUser?
     suspend fun getUserByUsername(username: String): ProjectUser?
     suspend fun createProject(
-        ownerUserId: String,
+        ownerUserId: Uuid,
         name: String,
         description: String,
         expenseCategories: List<String> = emptyList()
     ): Project?
 
-    suspend fun getProjectsForUser(userId: String): List<Project>
-    suspend fun getProjectForMember(projectId: String, userId: String): Project?
+    suspend fun getProjectsForUser(userId: Uuid): List<Project>
+    suspend fun getProjectForMember(projectId: Uuid, userId: Uuid): Project?
     suspend fun getMemberships(
-        projectId: String,
-        userId: String
+        projectId: Uuid,
+        userId: Uuid
     ): List<Pair<ProjectMembership, ProjectUser>>?
 
     suspend fun invitePartner(
-        projectId: String,
-        inviterUserId: String,
+        projectId: Uuid,
+        inviterUserId: Uuid,
         username: String
     ): InviteResult
 
-    suspend fun getInvitationsForUser(userId: String): List<ProjectInvitation>
+    suspend fun getInvitationsForUser(userId: Uuid): List<ProjectInvitation>
     suspend fun respondToInvitation(
-        invitationId: String,
-        userId: String,
+        invitationId: Uuid,
+        userId: Uuid,
         accept: Boolean
     ): InvitationResponseResult
 
-    suspend fun getExpenses(projectId: String, userId: String): List<Expense>?
-    suspend fun createExpense(projectId: String, userId: String, expense: Expense): Expense?
-    suspend fun deleteExpense(projectId: String, userId: String, expenseId: String): Boolean?
-    suspend fun getTranches(projectId: String, userId: String): List<TranchePayment>?
+    suspend fun getExpenses(projectId: Uuid, userId: Uuid): List<Expense>?
+    suspend fun createExpense(projectId: Uuid, userId: Uuid, expense: Expense): Expense?
+    suspend fun deleteExpense(projectId: Uuid, userId: Uuid, expenseId: Uuid): Boolean?
+    suspend fun getTranches(projectId: Uuid, userId: Uuid): List<TranchePayment>?
     suspend fun createTranche(
-        projectId: String,
-        userId: String,
+        projectId: Uuid,
+        userId: Uuid,
         payment: TranchePayment
     ): TranchePayment?
 }
@@ -90,13 +90,13 @@ interface ProjectRepository {
 /** In-memory project store for development and tests; all authorization and mutation checks share one lock. */
 class InMemoryProjectRepository : ProjectRepository {
     private val mutex = Mutex()
-    private val users = mutableMapOf<String, ProjectUser>()
-    private val userIdsByUsername = mutableMapOf<String, String>()
-    private val projects = mutableMapOf<String, Project>()
-    private val memberships = mutableMapOf<String, MutableMap<String, ProjectMembership>>()
-    private val invitations = mutableMapOf<String, ProjectInvitation>()
-    private val expenses = mutableMapOf<String, MutableMap<String, Expense>>()
-    private val tranches = mutableMapOf<String, MutableMap<String, TranchePayment>>()
+    private val users = mutableMapOf<Uuid, ProjectUser>()
+    private val userIdsByUsername = mutableMapOf<String, Uuid>()
+    private val projects = mutableMapOf<Uuid, Project>()
+    private val memberships = mutableMapOf<Uuid, MutableMap<Uuid, ProjectMembership>>()
+    private val invitations = mutableMapOf<Uuid, ProjectInvitation>()
+    private val expenses = mutableMapOf<Uuid, MutableMap<Uuid, Expense>>()
+    private val tranches = mutableMapOf<Uuid, MutableMap<Uuid, TranchePayment>>()
 
     override suspend fun registerUser(user: ProjectUser): RegistrationResult = mutex.withLock {
         users[user.id]?.let {
@@ -115,7 +115,7 @@ class InMemoryProjectRepository : ProjectRepository {
         RegistrationResult(RegistrationStatus.CREATED, normalizedUser)
     }
 
-    override suspend fun getUserById(userId: String): ProjectUser? =
+    override suspend fun getUserById(userId: Uuid): ProjectUser? =
         mutex.withLock { users[userId] }
 
     override suspend fun getUserByUsername(username: String): ProjectUser? = mutex.withLock {
@@ -123,7 +123,7 @@ class InMemoryProjectRepository : ProjectRepository {
     }
 
     override suspend fun createProject(
-        ownerUserId: String,
+        ownerUserId: Uuid,
         name: String,
         description: String,
         expenseCategories: List<String>
@@ -133,7 +133,7 @@ class InMemoryProjectRepository : ProjectRepository {
             val normalizedCategories =
                 normalizeExpenseCategories(expenseCategories) ?: return@withLock null
             val project = Project(
-                id = UUID.randomUUID().toString(),
+                id = Uuid.generateV7(),
                 name = name.trim(),
                 description = description.trim(),
                 ownerUserId = ownerUserId,
@@ -150,20 +150,20 @@ class InMemoryProjectRepository : ProjectRepository {
             project
         }
 
-    override suspend fun getProjectsForUser(userId: String): List<Project> = mutex.withLock {
+    override suspend fun getProjectsForUser(userId: Uuid): List<Project> = mutex.withLock {
         memberships.values.mapNotNull { projectMembers ->
             if (userId in projectMembers) projects[projectMembers.getValue(userId).projectId] else null
         }.sortedBy { it.name.lowercase() }
     }
 
-    override suspend fun getProjectForMember(projectId: String, userId: String): Project? =
+    override suspend fun getProjectForMember(projectId: Uuid, userId: Uuid): Project? =
         mutex.withLock {
             if (userId in memberships[projectId].orEmpty()) projects[projectId] else null
         }
 
     override suspend fun getMemberships(
-        projectId: String,
-        userId: String
+        projectId: Uuid,
+        userId: Uuid
     ): List<Pair<ProjectMembership, ProjectUser>>? = mutex.withLock {
         if (userId !in memberships[projectId].orEmpty()) return@withLock null
         memberships[projectId].orEmpty().values.mapNotNull { membership ->
@@ -172,8 +172,8 @@ class InMemoryProjectRepository : ProjectRepository {
     }
 
     override suspend fun invitePartner(
-        projectId: String,
-        inviterUserId: String,
+        projectId: Uuid,
+        inviterUserId: Uuid,
         username: String
     ): InviteResult = mutex.withLock {
         val project =
@@ -192,7 +192,7 @@ class InMemoryProjectRepository : ProjectRepository {
         val inviter = users.getValue(inviterUserId)
         val invitee = users.getValue(inviteeId)
         val invitation = ProjectInvitation(
-            id = UUID.randomUUID().toString(),
+            id = Uuid.generateV7(),
             projectId = projectId,
             projectName = project.name,
             inviterUserId = inviterUserId,
@@ -206,15 +206,15 @@ class InMemoryProjectRepository : ProjectRepository {
         InviteResult(InviteStatus.CREATED, invitation)
     }
 
-    override suspend fun getInvitationsForUser(userId: String): List<ProjectInvitation> =
+    override suspend fun getInvitationsForUser(userId: Uuid): List<ProjectInvitation> =
         mutex.withLock {
             invitations.values.filter { it.inviteeUserId == userId }
                 .sortedByDescending { it.createdAtEpochMs }
         }
 
     override suspend fun respondToInvitation(
-        invitationId: String,
-        userId: String,
+        invitationId: Uuid,
+        userId: Uuid,
         accept: Boolean
     ): InvitationResponseResult = mutex.withLock {
         val invitation = invitations[invitationId]
@@ -243,15 +243,15 @@ class InMemoryProjectRepository : ProjectRepository {
         InvitationResponseResult(InvitationResponseStatus.UPDATED, updated)
     }
 
-    override suspend fun getExpenses(projectId: String, userId: String): List<Expense>? =
+    override suspend fun getExpenses(projectId: Uuid, userId: Uuid): List<Expense>? =
         mutex.withLock {
             if (userId !in memberships[projectId].orEmpty()) return@withLock null
             expenses[projectId].orEmpty().values.sortedByDescending { it.transactionDate }
         }
 
     override suspend fun createExpense(
-        projectId: String,
-        userId: String,
+        projectId: Uuid,
+        userId: Uuid,
         expense: Expense
     ): Expense? =
         mutex.withLock {
@@ -291,23 +291,23 @@ class InMemoryProjectRepository : ProjectRepository {
         }
 
     override suspend fun deleteExpense(
-        projectId: String,
-        userId: String,
-        expenseId: String
+        projectId: Uuid,
+        userId: Uuid,
+        expenseId: Uuid
     ): Boolean? = mutex.withLock {
         if (userId !in memberships[projectId].orEmpty()) return@withLock null
         expenses[projectId]?.remove(expenseId) != null
     }
 
-    override suspend fun getTranches(projectId: String, userId: String): List<TranchePayment>? =
+    override suspend fun getTranches(projectId: Uuid, userId: Uuid): List<TranchePayment>? =
         mutex.withLock {
             if (userId !in memberships[projectId].orEmpty()) return@withLock null
             tranches[projectId].orEmpty().values.sortedByDescending { it.paymentDate }
         }
 
     override suspend fun createTranche(
-        projectId: String,
-        userId: String,
+        projectId: Uuid,
+        userId: Uuid,
         payment: TranchePayment
     ): TranchePayment? = mutex.withLock {
         val projectMembers = memberships[projectId] ?: return@withLock null

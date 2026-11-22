@@ -30,12 +30,15 @@ import io.ktor.server.routing.delete
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.route
+import kotlinx.coroutines.async
+import kotlinx.coroutines.supervisorScope
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.parseOrNull
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.Serializable
-import java.util.UUID
 import kotlin.time.Clock
+import kotlin.uuid.Uuid
 
 @Serializable
 data class ProjectMemberResponse(
@@ -78,17 +81,16 @@ fun Route.projectRoutes(
                 )
             )
             when (result.status) {
-                RegistrationStatus.CREATED, RegistrationStatus.ALREADY_REGISTERED ->
-                    call.respond(
-                        if (result.status == RegistrationStatus.CREATED) HttpStatusCode.Created else HttpStatusCode.OK,
-                        result.user!!
-                    )
+                RegistrationStatus.CREATED -> call.respond(HttpStatusCode.Created, result.user!!)
+                RegistrationStatus.ALREADY_REGISTERED -> call.respond(
+                    HttpStatusCode.OK,
+                    result.user!!
+                )
 
-                RegistrationStatus.USERNAME_TAKEN ->
-                    call.respond(
-                        HttpStatusCode.Conflict,
-                        mapOf("error" to "Username is already registered")
-                    )
+                RegistrationStatus.USERNAME_TAKEN -> call.respond(
+                    HttpStatusCode.Conflict,
+                    mapOf("error" to "Username is already registered")
+                )
             }
         }
 
@@ -98,7 +100,7 @@ fun Route.projectRoutes(
                     HttpStatusCode.Unauthorized,
                     mapOf("error" to "Unauthorized")
                 )
-            val profile = projectRepository.getUserById(user.id)
+            val profile = projectRepository.getUserById(userId = user.id)
                 ?: return@get call.respond(
                     HttpStatusCode.NotFound,
                     mapOf("error" to "Profile not registered")
@@ -112,8 +114,13 @@ fun Route.projectRoutes(
                     HttpStatusCode.Unauthorized,
                     mapOf("error" to "Unauthorized")
                 )
-            val projects = projectRepository.getProjectsForUser(user.id)
-            call.respond(MyProjectsResponse(projects, projects.singleOrNull()?.id))
+            val projects = projectRepository.getProjectsForUser(userId = user.id)
+            call.respond(
+                MyProjectsResponse(
+                    projects = projects,
+                    defaultProjectId = projects.singleOrNull()?.id
+                )
+            )
         }
 
         get("/me/invitations") {
@@ -131,7 +138,7 @@ fun Route.projectRoutes(
                     HttpStatusCode.Unauthorized,
                     mapOf("error" to "Unauthorized")
                 )
-            if (projectRepository.getUserById(user.id) == null) {
+            if (projectRepository.getUserById(userId = user.id) == null) {
                 return@post call.respond(
                     HttpStatusCode.Conflict,
                     mapOf("error" to "Register a username before creating a project")
@@ -144,11 +151,12 @@ fun Route.projectRoutes(
                     mapOf("error" to "Project name is required")
                 )
             }
-            val expenseCategories = normalizeExpenseCategories(request.expenseCategories)
-                ?: return@post call.respond(
-                    HttpStatusCode.BadRequest,
-                    mapOf("error" to "Expense categories must be non-blank and unique")
-                )
+            val expenseCategories =
+                normalizeExpenseCategories(categories = request.expenseCategories)
+                    ?: return@post call.respond(
+                        HttpStatusCode.BadRequest,
+                        mapOf("error" to "Expense categories must be non-blank and unique")
+                    )
             val project = projectRepository.createProject(
                 ownerUserId = user.id,
                 name = request.name,
@@ -167,16 +175,18 @@ fun Route.projectRoutes(
                     HttpStatusCode.Unauthorized,
                     mapOf("error" to "Unauthorized")
                 )
-            val projectId = call.parameters["projectId"]
+            val projectId = call.parameters["projectId"]?.let(Uuid::parse)
                 ?: return@get call.respond(
                     HttpStatusCode.BadRequest,
                     mapOf("error" to "Project id is required")
                 )
-            val project = projectRepository.getProjectForMember(projectId, user.id)
-                ?: return@get call.respond(
-                    HttpStatusCode.NotFound,
-                    mapOf("error" to "Project not found")
-                )
+            val project = projectRepository.getProjectForMember(
+                projectId = projectId,
+                userId = user.id
+            ) ?: return@get call.respond(
+                HttpStatusCode.NotFound,
+                mapOf("error" to "Project not found")
+            )
             call.respond(project)
         }
 
@@ -186,21 +196,20 @@ fun Route.projectRoutes(
                     HttpStatusCode.Unauthorized,
                     mapOf("error" to "Unauthorized")
                 )
-            val projectId = call.parameters["projectId"]
+            val projectId = call.parameters["projectId"]?.let(Uuid::parse)
                 ?: return@get call.respond(
                     HttpStatusCode.BadRequest,
                     mapOf("error" to "Project id is required")
                 )
-            val members = projectRepository.getMemberships(projectId, user.id)
-                ?: return@get call.respond(
-                    HttpStatusCode.NotFound,
-                    mapOf("error" to "Project not found")
-                )
+            val members = projectRepository.getMemberships(
+                projectId = projectId,
+                userId = user.id
+            ) ?: return@get call.respond(
+                HttpStatusCode.NotFound,
+                mapOf("error" to "Project not found")
+            )
             call.respond(members.map { (membership, profile) ->
-                ProjectMemberResponse(
-                    profile,
-                    membership
-                )
+                ProjectMemberResponse(user = profile, membership = membership)
             })
         }
 
@@ -210,7 +219,7 @@ fun Route.projectRoutes(
                     HttpStatusCode.Unauthorized,
                     mapOf("error" to "Unauthorized")
                 )
-            val projectId = call.parameters["projectId"]
+            val projectId = call.parameters["projectId"]?.let(Uuid::parse)
                 ?: return@post call.respond(
                     HttpStatusCode.BadRequest,
                     mapOf("error" to "Project id is required")
@@ -222,7 +231,11 @@ fun Route.projectRoutes(
                     mapOf("error" to "Username is required")
                 )
             }
-            val result = projectRepository.invitePartner(projectId, user.id, request.username)
+            val result = projectRepository.invitePartner(
+                projectId = projectId,
+                inviterUserId = user.id,
+                username = request.username
+            )
             when (result.status) {
                 InviteStatus.CREATED -> call.respond(HttpStatusCode.Created, result.invitation!!)
                 InviteStatus.NOT_OWNER -> call.respond(
@@ -263,14 +276,17 @@ fun Route.projectRoutes(
                     HttpStatusCode.Unauthorized,
                     mapOf("error" to "Unauthorized")
                 )
-            val invitationId = call.parameters["invitationId"]
+            val invitationId = call.parameters["invitationId"]?.let(Uuid::parse)
                 ?: return@post call.respond(
                     HttpStatusCode.BadRequest,
                     mapOf("error" to "Invitation id is required")
                 )
             val request = call.receive<RespondToInvitationRequest>()
-            val result =
-                projectRepository.respondToInvitation(invitationId, user.id, request.accept)
+            val result = projectRepository.respondToInvitation(
+                invitationId = invitationId,
+                userId = user.id,
+                accept = request.accept
+            )
             when (result.status) {
                 InvitationResponseStatus.UPDATED -> call.respond(
                     HttpStatusCode.OK,
@@ -300,26 +316,28 @@ fun Route.projectRoutes(
                     HttpStatusCode.Unauthorized,
                     mapOf("error" to "Unauthorized")
                 )
-            val projectId = call.parameters["projectId"]
+            val projectId = call.parameters["projectId"]?.let(Uuid::parse)
                 ?: return@get call.respond(
                     HttpStatusCode.BadRequest,
                     mapOf("error" to "Project id is required")
                 )
-            val expenses = projectRepository.getExpenses(projectId, user.id)
-                ?: return@get call.respond(
-                    HttpStatusCode.NotFound,
-                    mapOf("error" to "Project not found")
-                )
+            val expenses = projectRepository.getExpenses(
+                projectId = projectId,
+                userId = user.id
+            ) ?: return@get call.respond(
+                HttpStatusCode.NotFound,
+                mapOf("error" to "Project not found")
+            )
             call.respond(expenses)
         }
 
         post("/projects/{projectId}/expenses") {
-            val user = call.authenticatedUser(authTokenVerifier)
+            val user = call.authenticatedUser(verifier = authTokenVerifier)
                 ?: return@post call.respond(
                     HttpStatusCode.Unauthorized,
                     mapOf("error" to "Unauthorized")
                 )
-            val projectId = call.parameters["projectId"]
+            val projectId = call.parameters["projectId"]?.let(Uuid::parse)
                 ?: return@post call.respond(
                     HttpStatusCode.BadRequest,
                     mapOf("error" to "Project id is required")
@@ -337,11 +355,13 @@ fun Route.projectRoutes(
                         HttpStatusCode.BadRequest,
                         mapOf("error" to "Transaction date must be YYYY-MM-DD")
                     )
-            val projectMembers = projectRepository.getMemberships(projectId, user.id)
-                ?: return@post call.respond(
-                    HttpStatusCode.NotFound,
-                    mapOf("error" to "Project not found")
-                )
+            val projectMembers = projectRepository.getMemberships(
+                projectId = projectId,
+                userId = user.id
+            ) ?: return@post call.respond(
+                HttpStatusCode.NotFound,
+                mapOf("error" to "Project not found")
+            )
             val project = projectRepository.getProjectForMember(
                 projectId = projectId,
                 userId = user.id
@@ -377,7 +397,7 @@ fun Route.projectRoutes(
                 )
             }
             val expense = Expense(
-                id = "exp-${UUID.randomUUID()}",
+                id = Uuid.generateV7(),
                 title = request.title.trim(),
                 category = ExpenseCategory.fromString(categoryName ?: request.category),
                 categoryName = categoryName,
@@ -388,11 +408,14 @@ fun Route.projectRoutes(
                 notes = request.notes,
                 createdAtEpochMs = System.currentTimeMillis()
             )
-            val saved = projectRepository.createExpense(projectId, user.id, expense)
-                ?: return@post call.respond(
-                    HttpStatusCode.Forbidden,
-                    mapOf("error" to "Project access changed; retry the request")
-                )
+            val saved = projectRepository.createExpense(
+                projectId = projectId,
+                userId = user.id,
+                expense = expense
+            ) ?: return@post call.respond(
+                HttpStatusCode.Forbidden,
+                mapOf("error" to "Project access changed; retry the request")
+            )
             call.respond(HttpStatusCode.Created, saved)
         }
 
@@ -402,12 +425,12 @@ fun Route.projectRoutes(
                     HttpStatusCode.Unauthorized,
                     mapOf("error" to "Unauthorized")
                 )
-            val projectId = call.parameters["projectId"]
+            val projectId = call.parameters["projectId"]?.let(Uuid::parse)
                 ?: return@delete call.respond(
                     HttpStatusCode.BadRequest,
                     mapOf("error" to "Project id is required")
                 )
-            val expenseId = call.parameters["expenseId"]
+            val expenseId = call.parameters["expenseId"]?.let(Uuid::parse)
                 ?: return@delete call.respond(
                     HttpStatusCode.BadRequest,
                     mapOf("error" to "Expense id is required")
@@ -427,7 +450,7 @@ fun Route.projectRoutes(
                     HttpStatusCode.Unauthorized,
                     mapOf("error" to "Unauthorized")
                 )
-            val projectId = call.parameters["projectId"]
+            val projectId = call.parameters["projectId"]?.let(Uuid::parse)
                 ?: return@get call.respond(
                     HttpStatusCode.BadRequest,
                     mapOf("error" to "Project id is required")
@@ -446,7 +469,7 @@ fun Route.projectRoutes(
                     HttpStatusCode.Unauthorized,
                     mapOf("error" to "Unauthorized")
                 )
-            val projectId = call.parameters["projectId"]
+            val projectId = call.parameters["projectId"]?.let(Uuid::parse)
                 ?: return@post call.respond(
                     HttpStatusCode.BadRequest,
                     mapOf("error" to "Project id is required")
@@ -470,7 +493,7 @@ fun Route.projectRoutes(
                     mapOf("error" to "Payment date must be YYYY-MM-DD")
                 )
             val payment = TranchePayment(
-                id = "tr-${UUID.randomUUID()}",
+                id = Uuid.generateV7(),
                 partnerId = user.id,
                 amount = request.amount,
                 paymentDate = paymentDate,
@@ -492,7 +515,7 @@ fun Route.projectRoutes(
                     HttpStatusCode.Unauthorized,
                     mapOf("error" to "Unauthorized")
                 )
-            val projectId = call.parameters["projectId"]
+            val projectId = call.parameters["projectId"]?.let(Uuid::parse)
                 ?: return@get call.respond(
                     HttpStatusCode.BadRequest,
                     mapOf("error" to "Project id is required")
@@ -502,13 +525,15 @@ fun Route.projectRoutes(
                     HttpStatusCode.NotFound,
                     mapOf("error" to "Project not found")
                 )
-            val expenses = projectRepository.getExpenses(projectId, user.id).orEmpty()
-            val tranches = projectRepository.getTranches(projectId, user.id).orEmpty()
+            val expenses =
+                projectRepository.getExpenses(projectId = projectId, userId = user.id).orEmpty()
+            val tranches =
+                projectRepository.getTranches(projectId = projectId, userId = user.id).orEmpty()
             val partners = members.map { (_, profile) ->
                 Partner(id = profile.id, name = profile.displayName, email = profile.email)
             }
             val date =
-                call.request.queryParameters["asOfDate"]?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+                call.request.queryParameters["asOfDate"]?.let(LocalDate::parseOrNull)
                     ?: Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
             call.respond(
                 LedgerCalculator.computeDashboardSummary(
@@ -527,12 +552,12 @@ fun Route.projectRoutes(
                     HttpStatusCode.Unauthorized,
                     mapOf("error" to "Unauthorized")
                 )
-            val projectId = call.parameters["projectId"]
+            val projectId = call.parameters["projectId"]?.let(Uuid::parse)
                 ?: return@post call.respond(
                     HttpStatusCode.BadRequest,
                     mapOf("error" to "Project id is required")
                 )
-            val members = projectRepository.getMemberships(projectId, user.id)
+            val members = projectRepository.getMemberships(projectId = projectId, userId = user.id)
                 ?: return@post call.respond(
                     HttpStatusCode.NotFound,
                     mapOf("error" to "Project not found")
@@ -546,19 +571,31 @@ fun Route.projectRoutes(
                     mapOf("error" to "Payout values must be finite and non-negative")
                 )
             }
-            val expenses = projectRepository.getExpenses(projectId, user.id).orEmpty()
-            val tranches = projectRepository.getTranches(projectId, user.id).orEmpty()
-            val partners = members.map { (_, profile) ->
-                Partner(id = profile.id, name = profile.displayName, email = profile.email)
+            val ledger = supervisorScope {
+                val expenses = async {
+                    projectRepository.getExpenses(projectId = projectId, userId = user.id)
+                        .orEmpty()
+                }
+                val tranches = async {
+                    projectRepository.getTranches(projectId = projectId, userId = user.id)
+                        .orEmpty()
+                }
+                val partners = members.map { (_, profile) ->
+                    Partner(id = profile.id, name = profile.displayName, email = profile.email)
+                }
+                val date = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
+                LedgerCalculator.computePartnerSummaries(
+                    expenses = expenses.await(),
+                    tranches = tranches.await(),
+                    partners = partners,
+                    asOfDate = date,
+                )
             }
-            val date = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
-            val ledger =
-                LedgerCalculator.computePartnerSummaries(expenses, tranches, partners, date)
             call.respond(
                 RevenueSplitCalculator.calculate(
-                    request.grossFactoryPayout,
-                    request.harvestOperationsExpenses,
-                    ledger
+                    grossFactoryPayout = request.grossFactoryPayout,
+                    harvestOperationsExpenses = request.harvestOperationsExpenses,
+                    partnerLedgerSummaries = ledger,
                 )
             )
         }

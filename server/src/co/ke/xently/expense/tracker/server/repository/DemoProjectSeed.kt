@@ -8,15 +8,16 @@ import co.ke.xently.expense.tracker.model.ProjectUser
 import co.ke.xently.expense.tracker.model.TranchePayment
 import co.ke.xently.expense.tracker.server.auth.AuthenticatedUser
 import kotlinx.datetime.LocalDate
+import kotlin.uuid.Uuid
 
 const val DEMO_ACCESS_TOKEN = "local-demo-token"
-const val DEMO_USER_ID = "demo-vin"
+val DEMO_USER_ID = Uuid.generateV7()
 val DEMO_USER = AuthenticatedUser(DEMO_USER_ID, "vin@example.test", "Vin")
 
 suspend fun seedDemoWorkspace(repository: ProjectRepository): Project {
     val vin = ProjectUser(DEMO_USER_ID, "vin", "Vin", "vin@example.test")
-    val harrison = ProjectUser("demo-harrison", "harrison", "Harrison", "harrison@example.test")
-    val herman = ProjectUser("demo-herman", "herman", "Herman", "herman@example.test")
+    val harrison = ProjectUser(Uuid.generateV7(), "harrison", "Harrison", "harrison@example.test")
+    val herman = ProjectUser(Uuid.generateV7(), "herman", "Herman", "herman@example.test")
     listOf(vin, harrison, herman).forEach { repository.registerUser(it) }
 
     val project = requireNotNull(
@@ -48,7 +49,7 @@ suspend fun seedDemoWorkspace(repository: ProjectRepository): Project {
 
     val expenses = listOf(
         Expense(
-            id = "demo-land-preparation",
+            id = Uuid.generateV7(),
             title = "Land preparation",
             category = ExpenseCategory.LAND_PREP,
             totalAmount = 30000.0,
@@ -57,7 +58,7 @@ suspend fun seedDemoWorkspace(repository: ProjectRepository): Project {
             notes = "Initial demo expense"
         ),
         Expense(
-            id = "demo-seedlings",
+            id = Uuid.generateV7(),
             title = "Seedlings and delivery",
             category = ExpenseCategory.SEEDLINGS,
             totalAmount = 18000.0,
@@ -73,7 +74,7 @@ suspend fun seedDemoWorkspace(repository: ProjectRepository): Project {
             project.id,
             herman.id,
             TranchePayment(
-                id = "demo-tranche-herman",
+                id = Uuid.generateV7(),
                 partnerId = herman.id,
                 amount = 10000.0,
                 paymentDate = LocalDate(2026, 3, 12),

@@ -2,10 +2,11 @@ package co.ke.xently.expense.tracker.model
 
 import kotlinx.datetime.LocalDate
 import kotlinx.serialization.Serializable
+import kotlin.uuid.Uuid
 
 @Serializable
 data class ProjectUser(
-    val id: String,
+    val id: Uuid,
     val username: String,
     val displayName: String,
     val email: String
@@ -13,10 +14,10 @@ data class ProjectUser(
 
 @Serializable
 data class Project(
-    val id: String,
+    val id: Uuid,
     val name: String,
     val description: String,
-    val ownerUserId: String,
+    val ownerUserId: Uuid,
     val createdAtEpochMs: Long,
     val expenseCategories: List<String> = emptyList()
 )
@@ -29,8 +30,8 @@ enum class ProjectMemberRole {
 
 @Serializable
 data class ProjectMembership(
-    val projectId: String,
-    val userId: String,
+    val projectId: Uuid,
+    val userId: Uuid,
     val role: ProjectMemberRole,
     val joinedAtEpochMs: Long
 )
@@ -44,12 +45,12 @@ enum class ProjectInvitationStatus {
 
 @Serializable
 data class ProjectInvitation(
-    val id: String,
-    val projectId: String,
+    val id: Uuid,
+    val projectId: Uuid,
     val projectName: String,
-    val inviterUserId: String,
+    val inviterUserId: Uuid,
     val inviterUsername: String,
-    val inviteeUserId: String,
+    val inviteeUserId: Uuid,
     val inviteeUsername: String,
     val status: ProjectInvitationStatus,
     val createdAtEpochMs: Long
@@ -58,7 +59,7 @@ data class ProjectInvitation(
 @Serializable
 data class MyProjectsResponse(
     val projects: List<Project>,
-    val defaultProjectId: String?
+    val defaultProjectId: Uuid?
 )
 
 @Serializable
@@ -89,20 +90,11 @@ enum class PartnerId(val displayName: String, val email: String) {
     HARRISON("Harrison", "harrison@farm.co.ke"),
     HERMAN("Herman", "herman@farm.co.ke"),
     VIN("Vin", "vin@farm.co.ke");
-
-    companion object {
-        fun fromString(value: String): PartnerId? {
-            return entries.firstOrNull {
-                it.name.equals(value, ignoreCase = true) ||
-                        it.displayName.equals(value, ignoreCase = true)
-            }
-        }
-    }
 }
 
 @Serializable
 data class Partner(
-    val id: String,
+    val id: Uuid,
     val name: String,
     val email: String,
     val phone: String = "",
@@ -132,20 +124,20 @@ enum class ExpenseCategory(val displayName: String) {
 
 @Serializable
 data class ExpenseSplit(
-    val partnerId: String,
+    val partnerId: Uuid,
     val shareAmount: Double,
     val dueDate: LocalDate
 )
 
 @Serializable
 data class Expense(
-    val id: String,
+    val id: Uuid,
     val title: String,
     val category: ExpenseCategory,
     val totalAmount: Double,
     val currency: String = "KES",
     val transactionDate: LocalDate,
-    val payingPartnerId: String,
+    val payingPartnerId: Uuid,
     val notes: String = "",
     val splits: List<ExpenseSplit> = emptyList(),
     val createdAtEpochMs: Long = 0L,
@@ -154,8 +146,8 @@ data class Expense(
 
 @Serializable
 data class TranchePayment(
-    val id: String,
-    val partnerId: String,
+    val id: Uuid,
+    val partnerId: Uuid,
     val amount: Double,
     val paymentDate: LocalDate,
     val notes: String = "",
@@ -172,7 +164,7 @@ enum class ComplianceStatus(val displayName: String) {
 
 @Serializable
 data class PartnerLedgerSummary(
-    val partnerId: String,
+    val partnerId: Uuid,
     val partnerName: String,
     val directOutOfPocket: Double,
     val cashTranches: Double,
@@ -186,7 +178,7 @@ data class PartnerLedgerSummary(
 
 @Serializable
 data class PartnerSettlement(
-    val partnerId: String,
+    val partnerId: Uuid,
     val partnerName: String,
     val actualInvestment: Double,
     val investmentSharePercentage: Double,
@@ -209,8 +201,8 @@ data class SeasonRevenueCalculation(
 
 @Serializable
 data class AppNotification(
-    val id: String,
-    val partnerId: String,
+    val id: Uuid,
+    val partnerId: Uuid,
     val partnerName: String,
     val title: String,
     val message: String,
@@ -241,7 +233,7 @@ sealed class ServerEvent {
     data class ExpenseCreated(val expense: Expense) : ServerEvent()
 
     @Serializable
-    data class ExpenseDeleted(val expenseId: String) : ServerEvent()
+    data class ExpenseDeleted(val expenseId: Uuid) : ServerEvent()
 
     @Serializable
     data class TranchePaymentRecorded(val payment: TranchePayment) : ServerEvent()
@@ -249,6 +241,4 @@ sealed class ServerEvent {
     @Serializable
     data class NotificationDispatched(val notification: AppNotification) : ServerEvent()
 
-    @Serializable
-    data class LedgerUpdated(val summary: DashboardSummary) : ServerEvent()
 }

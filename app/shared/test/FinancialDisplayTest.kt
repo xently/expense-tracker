@@ -7,20 +7,31 @@ import co.ke.xently.expense.tracker.model.PartnerLedgerSummary
 import kotlinx.datetime.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.uuid.Uuid
 
 class FinancialDisplayTest {
     @Test
     fun overviewTotalsSeparateOutstandingFromOverdue() {
         val expenses = listOf(
-            expense("land", ExpenseCategory.LAND_PREP, 30_000.0),
-            expense("seedlings", ExpenseCategory.SEEDLINGS, 10_000.0)
+            expense(Uuid.generateV7(), ExpenseCategory.LAND_PREP, 30_000.0),
+            expense(Uuid.generateV7(), ExpenseCategory.SEEDLINGS, 10_000.0)
         )
 
         val totals = financialOverviewTotals(
             expenses,
             listOf(
-                partnerSummary("owes", contributed = 1_000.0, obligated = 2_500.0, overdue = 400.0),
-                partnerSummary("credit", contributed = 2_000.0, obligated = 1_800.0, overdue = 0.0)
+                partnerSummary(
+                    Uuid.generateV7(),
+                    contributed = 1_000.0,
+                    obligated = 2_500.0,
+                    overdue = 400.0
+                ),
+                partnerSummary(
+                    Uuid.generateV7(),
+                    contributed = 2_000.0,
+                    obligated = 1_800.0,
+                    overdue = 0.0
+                )
             )
         )
 
@@ -35,47 +46,61 @@ class FinancialDisplayTest {
 
     @Test
     fun categoryFilterKeepsAllExpensesOrOnlySelectedCategory() {
+        val prepExpenseId = Uuid.generateV7()
+        val seedlingsExpenseId = Uuid.generateV7()
+        val morePrepId = Uuid.generateV7()
         val expenses = listOf(
-            expense("prep", ExpenseCategory.LAND_PREP, 30_000.0),
-            expense("seedlings", ExpenseCategory.SEEDLINGS, 10_000.0),
-            expense("more-prep", ExpenseCategory.LAND_PREP, 5_000.0)
+            expense(prepExpenseId, ExpenseCategory.LAND_PREP, 30_000.0),
+            expense(seedlingsExpenseId, ExpenseCategory.SEEDLINGS, 10_000.0),
+            expense(morePrepId, ExpenseCategory.LAND_PREP, 5_000.0)
         )
 
         assertEquals(expenses, filterExpensesByCategory(expenses, null))
         assertEquals(
-            listOf("prep", "more-prep"),
+            listOf(prepExpenseId, morePrepId),
             filterExpensesByCategory(expenses, ExpenseCategory.LAND_PREP).map { it.id }
         )
     }
 
     @Test
     fun customCategoryNamesRemainDistinctInExpenseFiltering() {
+        val soilExpenseId = Uuid.generateV7()
+        val toolsExpenseId = Uuid.generateV7()
         val expenses = listOf(
             expense(
-                "soil",
+                soilExpenseId,
                 ExpenseCategory.MISCELLANEOUS,
                 1200.0
             ).copy(categoryName = "Soil testing"),
-            expense("tools", ExpenseCategory.MISCELLANEOUS, 800.0).copy(categoryName = "Tools")
+            expense(
+                toolsExpenseId,
+                ExpenseCategory.MISCELLANEOUS,
+                800.0
+            ).copy(categoryName = "Tools")
         )
 
         assertEquals(
-            listOf("soil"),
+            listOf(soilExpenseId),
             filterExpensesByCategoryName(expenses, "Soil testing").map { it.id })
-        assertEquals(listOf("tools"), filterExpensesByCategoryName(expenses, "Tools").map { it.id })
+        assertEquals(
+            listOf(toolsExpenseId),
+            filterExpensesByCategoryName(expenses, "Tools").map { it.id })
     }
 
     @Test
     fun historicalAndCustomCategoriesRemainDistinctAndSelectable() {
+        val oldExpenseId = Uuid.generateV7()
+        val newExpenseId = Uuid.generateV7()
+        val archivedExpenseId = Uuid.generateV7()
         val expenses = listOf(
-            expense("old", ExpenseCategory.MISCELLANEOUS, 100.0),
+            expense(oldExpenseId, ExpenseCategory.MISCELLANEOUS, 100.0),
             expense(
-                "new",
+                newExpenseId,
                 ExpenseCategory.MISCELLANEOUS,
                 200.0
             ).copy(categoryName = "MISCELLANEOUS"),
             expense(
-                "archived",
+                archivedExpenseId,
                 ExpenseCategory.MISCELLANEOUS,
                 300.0
             ).copy(categoryName = "Old custom")
@@ -84,19 +109,19 @@ class FinancialDisplayTest {
 
         assertEquals(3, options.size)
         assertEquals(
-            listOf("old"),
+            listOf(oldExpenseId),
             filterExpensesByCategoryKey(
                 expenses,
                 DisplayCategory.Legacy(ExpenseCategory.MISCELLANEOUS)
             ).map { it.id })
         assertEquals(
-            listOf("new"),
+            listOf(newExpenseId),
             filterExpensesByCategoryKey(
                 expenses,
                 DisplayCategory.Project("MISCELLANEOUS")
             ).map { it.id })
         assertEquals(
-            listOf("archived"),
+            listOf(archivedExpenseId),
             filterExpensesByCategoryKey(
                 expenses,
                 DisplayCategory.Project("Old custom")
@@ -110,23 +135,23 @@ class FinancialDisplayTest {
         assertEquals(0f, categorySpendProgress(categoryTotal = 0.0, totalExpenses = 100.0))
     }
 
-    private fun expense(id: String, category: ExpenseCategory, amount: Double) = Expense(
+    private fun expense(id: Uuid, category: ExpenseCategory, amount: Double) = Expense(
         id = id,
-        title = id,
+        title = id.toString(),
         category = category,
         totalAmount = amount,
         transactionDate = LocalDate(2026, 1, 15),
-        payingPartnerId = "partner"
+        payingPartnerId = Uuid.generateV7()
     )
 
     private fun partnerSummary(
-        id: String,
+        id: Uuid,
         contributed: Double,
         obligated: Double,
         overdue: Double
     ) = PartnerLedgerSummary(
         partnerId = id,
-        partnerName = id,
+        partnerName = id.toString(),
         directOutOfPocket = 0.0,
         cashTranches = 0.0,
         totalContributed = contributed,

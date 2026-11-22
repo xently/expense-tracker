@@ -3,7 +3,6 @@ package co.ke.xently.expense.tracker.server
 import co.ke.xently.expense.tracker.model.DashboardSummary
 import co.ke.xently.expense.tracker.model.Expense
 import co.ke.xently.expense.tracker.model.MyProjectsResponse
-import co.ke.xently.expense.tracker.model.PartnerId
 import co.ke.xently.expense.tracker.model.Project
 import co.ke.xently.expense.tracker.model.ProjectInvitation
 import co.ke.xently.expense.tracker.model.ProjectUser
@@ -13,7 +12,6 @@ import co.ke.xently.expense.tracker.server.auth.DevelopmentAuthTokenVerifier
 import co.ke.xently.expense.tracker.server.auth.FirebaseAuthTokenVerifier
 import co.ke.xently.expense.tracker.server.repository.DEMO_ACCESS_TOKEN
 import co.ke.xently.expense.tracker.server.repository.DEMO_USER
-import co.ke.xently.expense.tracker.server.repository.InMemoryProjectRepository
 import co.ke.xently.expense.tracker.server.repository.InMemoryRepositoryProvider
 import co.ke.xently.expense.tracker.server.repository.seedDemoWorkspace
 import io.ktor.client.request.get
@@ -29,7 +27,9 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
+import kotlin.uuid.Uuid
 
 class ApplicationTest {
 
@@ -102,16 +102,31 @@ class ApplicationTest {
         }
     }
 
+    private val ownerUserId = Uuid.generateV7()
+    private val partnerUserId = Uuid.generateV7()
+
     private val testVerifier = object : AuthTokenVerifier {
         private val users = mapOf(
-            "owner-token" to AuthenticatedUser("uid-owner", "owner@example.test", "Owner"),
-            "partner-token" to AuthenticatedUser("uid-partner", "partner@example.test", "Partner"),
-            "outsider-token" to AuthenticatedUser(
-                "uid-outsider",
-                "outsider@example.test",
-                "Outsider"
+            "owner-token" to AuthenticatedUser(
+                id = ownerUserId,
+                email = "owner@example.test",
+                name = "Owner",
             ),
-            "new-user-token" to AuthenticatedUser("uid-new-user", "new@example.test", "New User")
+            "partner-token" to AuthenticatedUser(
+                id = partnerUserId,
+                email = "partner@example.test",
+                name = "Partner",
+            ),
+            "outsider-token" to AuthenticatedUser(
+                id = Uuid.generateV7(),
+                email = "outsider@example.test",
+                name = "Outsider",
+            ),
+            "new-user-token" to AuthenticatedUser(
+                id = Uuid.generateV7(),
+                email = "new@example.test",
+                name = "New User",
+            )
         )
 
         override suspend fun verify(token: String): AuthenticatedUser? = users[token]
@@ -124,11 +139,22 @@ class ApplicationTest {
     }
 
     @Test
+    fun demoAuthenticationRequiresExplicitInMemoryConfiguration() {
+        assertEquals(false, demoAuthenticationEnabled("inmemory", false))
+        assertEquals(false, demoAuthenticationEnabled("postgres", false))
+        assertEquals(true, demoAuthenticationEnabled("inmemory", true))
+        assertFailsWith<IllegalArgumentException> {
+            demoAuthenticationEnabled("postgres", true)
+        }
+    }
+
+    @Test
     fun demoWorkspaceIsSeededAndOnlyTheConfiguredDemoTokenCanAccessIt() = testApplication {
-        val projectRepository = InMemoryProjectRepository()
-        val project = seedDemoWorkspace(projectRepository)
+        val repositoryProvider = InMemoryRepositoryProvider()
+        val project = seedDemoWorkspace(repositoryProvider.projectRepository)
         application {
             module(
+                repositoryProvider = repositoryProvider,
                 authTokenVerifier = DevelopmentAuthTokenVerifier(mapOf(DEMO_ACCESS_TOKEN to DEMO_USER))
             )
         }
@@ -174,12 +200,15 @@ class ApplicationTest {
 
     @Test
     fun projectExpenseCategoriesAreValidatedScopedAndReturned() = testApplication {
-        val projectRepository = InMemoryProjectRepository()
-        projectRepository.registerUser(
-            ProjectUser("uid-owner", "owner", "Owner", "owner@example.test")
+        val repositoryProvider = InMemoryRepositoryProvider()
+        repositoryProvider.projectRepository.registerUser(
+            ProjectUser(ownerUserId, "owner", "Owner", "owner@example.test")
         )
         application {
-            module(authTokenVerifier = testVerifier)
+            module(
+                repositoryProvider = repositoryProvider,
+                authTokenVerifier = testVerifier
+            )
         }
         val authHeader = HttpHeaders.Authorization to "Bearer owner-token"
 
@@ -204,7 +233,7 @@ class ApplicationTest {
             header(authHeader.first, authHeader.second)
             header(HttpHeaders.ContentType, ContentType.Application.Json.toString())
             setBody(
-                """{"title":"Soil sample","category":"MISCELLANEOUS","categoryName":"soil TESTING","totalAmount":1200.0,"transactionDate":"2026-05-01","payingPartnerId":"uid-owner"}"""
+                """{"title":"Soil sample","category":"MISCELLANEOUS","categoryName":"soil TESTING","totalAmount":1200.0,"transactionDate":"2026-05-01","payingPartnerId":"$ownerUserId"}"""
             )
         }
         assertEquals(HttpStatusCode.Created, createdExpense.status)
@@ -233,7 +262,7 @@ class ApplicationTest {
                 header(authHeader.first, authHeader.second)
                 header(HttpHeaders.ContentType, ContentType.Application.Json.toString())
                 setBody(
-                    """{"title":"Soil sample","category":"MISCELLANEOUS","categoryName":"Soil testing","totalAmount":1200.0,"transactionDate":"2026-05-01","payingPartnerId":"uid-owner"}"""
+                    """{"title":"Soil sample","category":"MISCELLANEOUS","categoryName":"Soil testing","totalAmount":1200.0,"transactionDate":"2026-05-01","payingPartnerId":"$ownerUserId"}"""
                 )
             }
         assertEquals(HttpStatusCode.BadRequest, categoryFromOtherProject.status)
@@ -242,7 +271,7 @@ class ApplicationTest {
             header(authHeader.first, authHeader.second)
             header(HttpHeaders.ContentType, ContentType.Application.Json.toString())
             setBody(
-                """{"title":"Soil sample","category":"MISCELLANEOUS","totalAmount":1200.0,"transactionDate":"2026-05-01","payingPartnerId":"uid-owner"}"""
+                """{"title":"Soil sample","category":"MISCELLANEOUS","totalAmount":1200.0,"transactionDate":"2026-05-01","payingPartnerId":"$ownerUserId"}"""
             )
         }
         assertEquals(HttpStatusCode.BadRequest, missingCategoryName.status)
@@ -265,7 +294,9 @@ class ApplicationTest {
     fun testRootAndHealth() = testApplication {
         val repo = InMemoryRepositoryProvider()
         application {
-            module(repo)
+            module(
+                repositoryProvider = repo
+            )
         }
 
         val rootResponse = client.get("/")
@@ -295,7 +326,10 @@ class ApplicationTest {
     fun testDashboardAndLedgers() = testApplication {
         val repo = InMemoryRepositoryProvider()
         application {
-            module(repo, enableLegacyFinanceRoutes = true)
+            module(
+                enableLegacyFinanceRoutes = true,
+                repositoryProvider = repo
+            )
         }
 
         val response = client.get("/api/v1/dashboard?asOfDate=2026-11-02")
@@ -305,17 +339,21 @@ class ApplicationTest {
 
         assertTrue(dashboard.totalExpenses > 0)
         assertEquals(3, dashboard.partnerSummaries.size)
-        assertTrue(dashboard.partnerSummaries.any { it.partnerId == PartnerId.HARRISON.name })
+        assertTrue(dashboard.partnerSummaries.any { it.partnerId == InMemoryRepositoryProvider.partnerHarrisonId })
     }
 
     @Test
     fun testCreateExpenseAndTranche() = testApplication {
         val repo = InMemoryRepositoryProvider()
         application {
-            module(repo, enableLegacyFinanceRoutes = true)
+            module(
+                enableLegacyFinanceRoutes = true,
+                repositoryProvider = repo
+            )
         }
 
         // Post expense
+        // language=JSON
         val expenseJson = """
             {
                 "title": "Sugarcane Loading & Transport",
@@ -323,7 +361,7 @@ class ApplicationTest {
                 "totalAmount": 36000.0,
                 "currency": "KES",
                 "transactionDate": "2026-08-10",
-                "payingPartnerId": "HARRISON",
+                "payingPartnerId": "${InMemoryRepositoryProvider.partnerHarrisonId}",
                 "notes": "Lorry transport to factory"
             }
         """.trimIndent()
@@ -336,9 +374,10 @@ class ApplicationTest {
         assertTrue(expRes.bodyAsText().contains("TRANSPORT"))
 
         // Post tranche
+        // language=JSON
         val trancheJson = """
             {
-                "partnerId": "VIN",
+                "partnerId": "${InMemoryRepositoryProvider.partnerVinId}",
                 "amount": 12000.0,
                 "paymentDate": "2026-08-15",
                 "notes": "Transport share contribution",
@@ -358,9 +397,13 @@ class ApplicationTest {
     fun testRevenueSplitCalculationRoute() = testApplication {
         val repo = InMemoryRepositoryProvider()
         application {
-            module(repo, enableLegacyFinanceRoutes = true)
+            module(
+                enableLegacyFinanceRoutes = true,
+                repositoryProvider = repo
+            )
         }
 
+        // language=JSON
         val requestJson = """
             {
                 "grossFactoryPayout": 450000.0,
@@ -382,7 +425,10 @@ class ApplicationTest {
     fun testTriggerOverdueNotificationCheck() = testApplication {
         val repo = InMemoryRepositoryProvider()
         application {
-            module(repo, enableLegacyFinanceRoutes = true)
+            module(
+                enableLegacyFinanceRoutes = true,
+                repositoryProvider = repo
+            )
         }
 
         val response = client.post("/api/v1/notifications/trigger-check?asOfDate=2026-11-02")
@@ -393,11 +439,8 @@ class ApplicationTest {
 
     @Test
     fun projectMembershipAndFinanceAreScopedToAuthenticatedUsers() = testApplication {
-        val projectRepository = InMemoryProjectRepository()
         application {
-            module(
-                authTokenVerifier = testVerifier
-            )
+            module(authTokenVerifier = testVerifier)
         }
 
         assertEquals(HttpStatusCode.Unauthorized, client.get("/api/v1/me/projects").status)
@@ -425,7 +468,7 @@ class ApplicationTest {
             header(HttpHeaders.Authorization, "Bearer owner-token")
         }
         assertEquals(HttpStatusCode.OK, ownerProjects.status)
-        assertTrue(ownerProjects.bodyAsText().contains(project.id))
+        assertTrue(ownerProjects.bodyAsText().contains(project.id.toString()))
 
         assertEquals(
             HttpStatusCode.NotFound,
@@ -486,11 +529,11 @@ class ApplicationTest {
             header(HttpHeaders.Authorization, "Bearer owner-token")
             header(HttpHeaders.ContentType, ContentType.Application.Json.toString())
             setBody(
-                """{"title":"Seeds","category":"SEEDLINGS","totalAmount":100.0,"transactionDate":"2026-04-03","payingPartnerId":"uid-owner"}"""
+                """{"title":"Seeds","category":"SEEDLINGS","totalAmount":100.0,"transactionDate":"2026-04-03","payingPartnerId":"$ownerUserId"}"""
             )
         }
         assertEquals(HttpStatusCode.Created, expenseResponse.status)
-        assertTrue(expenseResponse.bodyAsText().contains("uid-partner"))
+        assertTrue(expenseResponse.bodyAsText().contains(partnerUserId.toString()))
 
         val secondProjectResponse = client.post("/api/v1/projects") {
             header(HttpHeaders.Authorization, "Bearer outsider-token")

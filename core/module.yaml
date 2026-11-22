@@ -12,3 +12,5 @@ settings:
     serialization:
       enabled: true
       version: 1.13.0
+    optIns:
+      - kotlin.uuid.ExperimentalUuidApi

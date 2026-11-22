@@ -1,0 +1,15 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="migrate" type="Amper.Run">
+    <option name="command" value="run" />
+    <envs>
+      <env name="DATABASE_PASSWORD" value="test" />
+      <env name="DATABASE_URL" value="r2dbc:pool:postgresql://localhost:5432/test" />
+      <env name="DATABASE_USER" value="test" />
+    </envs>
+    <EXTENSION ID="amper.run.common">
+      <option name="applicationArguments" value="--database migrate" />
+      <option name="module" value="server" />
+    </EXTENSION>
+    <method v="2" />
+  </configuration>
+</component>

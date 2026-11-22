@@ -6,6 +6,16 @@ dependencies:
   - $libs.kotlinx.serialization.json
   - $libs.kotlinx.coroutines.core
   - $libs.firebase.admin
+  - $libs.postgresql
+  - $libs.r2dbc.postgresql
+  - $libs.r2dbc.pool
+  - $libs.exposed.core
+  - $libs.exposed.r2dbc
+  - $libs.exposed.kotlin.datetime
+  - $libs.exposed.migration.core
+  - $libs.exposed.migration.r2dbc
+  - $libs.flyway.core
+  - $libs.flyway.database.postgresql
   - $ktor.server.callLogging
   # Optional: adds correlation/trace IDs to every request log
   - $ktor.server.callId
@@ -18,15 +28,22 @@ dependencies:
   - $ktor.serialization.kotlinx.json
   - $ktor.server.auth
   - $ktor.server.auth.jwt
+  - $ktor.client.okhttp
+  - $libs.ktor.server.auth.oidc
   - $ktor.server.statusPages
   - $libs.logback.classic
 
 settings:
-  ktor: enabled
+  ktor:
+    enabled: true
+    version: 3.6.1
   kotlin:
     serialization:
       enabled: true
       version: 1.13.0
+    optIns:
+      - kotlin.uuid.ExperimentalUuidApi
+      - io.ktor.utils.io.ExperimentalKtorApi
   jvm:
     mainClass: co.ke.xently.expense.tracker.server.ApplicationKt
 
@@ -34,3 +51,5 @@ test-dependencies:
   - $ktor.server.testHost
   - $libs.kotlinx.serialization.json
   - $libs.kotlinx.datetime
+  - $libs.testcontainers.postgresql
+  - $libs.testcontainers.junit.jupiter
