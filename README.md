@@ -12,7 +12,7 @@ notifications.
 - **Compose Multiplatform (CMP) Client UI:** Shared Material 3 UI supporting Android, iOS, and Web
   (Kotlin/Wasm).
 - **Kotlin / Ktor Backend Server:** High-performance asynchronous backend providing REST endpoints,
-  Server-Sent Events (SSE), and pluggable persistence (In-Memory and Firebase Firestore).
+  Server-Sent Events (SSE), and pluggable persistence (PostgreSQL/Exposed and In-Memory).
 - **Core Domain & Calculators:** Shared multiplatform business logic covering equal 1/3 splits,
   monthly due dates (`EOMONTH(date) + 10 days`), partner ledger balances, and pro-rata factory
   payout revenue distribution.
@@ -28,7 +28,7 @@ environment-specific configurations:
 
 | Module / Environment  | Path                                                     | Description & Configuration Scope                                                                                    |
 |-----------------------|----------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------|
-| **Backend Server**    | [`server/README.md`](./server/README.md)                 | Ktor server port/host, Firestore/In-Memory persistence, Auth/OIDC, FCM scheduler, and Swagger/OpenAPI documentation. |
+| **Backend Server**    | [`server/README.md`](./server/README.md)                 | Ktor server port/host, PostgreSQL/In-Memory persistence, Auth/OIDC, FCM scheduler, and Swagger/OpenAPI documentation. |
 | **Android App**       | [`app/androidApp/README.md`](./app/androidApp/README.md) | Android application manifest, ProGuard/R8 rules, APK/AAB packaging, and `google-services.json` integration.          |
 | **iOS App**           | [`app/iosApp/README.md`](./app/iosApp/README.md)         | iOS Xcode project, `Info.plist`, `ComposeUIViewController` wrapper, and `GoogleService-Info.plist` integration.      |
 | **Web App (Wasm/JS)** | [`app/webApp/README.md`](./app/webApp/README.md)         | Kotlin/Wasm compiler settings, Wasm-GC browser requirements, HTML canvas container, and dev server.                  |

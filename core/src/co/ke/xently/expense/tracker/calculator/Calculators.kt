@@ -14,22 +14,26 @@ import co.ke.xently.expense.tracker.model.SeasonRevenueCalculation
 import co.ke.xently.expense.tracker.model.TranchePayment
 import kotlinx.datetime.LocalDate
 import kotlin.math.round
+import kotlin.uuid.Uuid
 
 object ExpenseCalculator {
 
+    val partnerHarrisonId = Uuid.generateV7()
+    val partnerHermanId = Uuid.generateV7()
+    val partnerVinId = Uuid.generateV7()
     val DEFAULT_PARTNERS = listOf(
         Partner(
-            id = PartnerId.HARRISON.name,
+            id = partnerHarrisonId,
             name = PartnerId.HARRISON.displayName,
             email = PartnerId.HARRISON.email
         ),
         Partner(
-            id = PartnerId.HERMAN.name,
+            id = partnerHermanId,
             name = PartnerId.HERMAN.displayName,
             email = PartnerId.HERMAN.email
         ),
         Partner(
-            id = PartnerId.VIN.name,
+            id = partnerVinId,
             name = PartnerId.VIN.displayName,
             email = PartnerId.VIN.email
         )
@@ -95,28 +99,28 @@ object LedgerCalculator {
     ): List<PartnerLedgerSummary> {
         val totalProjectInvestment = partners.sumOf { partner ->
             val outOfPocket =
-                expenses.filter { it.payingPartnerId.equals(partner.id, ignoreCase = true) }
+                expenses.filter { it.payingPartnerId == partner.id }
                     .sumOf { it.totalAmount }
             val cashTranches =
-                tranches.filter { it.partnerId.equals(partner.id, ignoreCase = true) }
+                tranches.filter { it.partnerId == partner.id }
                     .sumOf { it.amount }
             outOfPocket + cashTranches
         }
 
         return partners.map { partner ->
             val outOfPocket = expenses
-                .filter { it.payingPartnerId.equals(partner.id, ignoreCase = true) }
+                .filter { it.payingPartnerId == partner.id }
                 .sumOf { it.totalAmount }
 
             val cashTranches = tranches
-                .filter { it.partnerId.equals(partner.id, ignoreCase = true) }
+                .filter { it.partnerId == partner.id }
                 .sumOf { it.amount }
 
             val totalContributed = ExpenseCalculator.roundDouble(outOfPocket + cashTranches)
 
             // Obligations from splits
             val splits = expenses.flatMap { expense ->
-                expense.splits.filter { it.partnerId.equals(partner.id, ignoreCase = true) }
+                expense.splits.filter { it.partnerId == partner.id }
             }.sortedBy { it.dueDate }
 
             val totalObligated = ExpenseCalculator.roundDouble(splits.sumOf { it.shareAmount })
@@ -126,14 +130,13 @@ object LedgerCalculator {
             var availablePool = totalContributed
             var overdueSum = 0.0
 
-            for (split in splits) {
-                val needed = split.shareAmount
+            for ((_, needed, dueDate) in splits) {
                 if (availablePool >= needed) {
                     availablePool -= needed
                 } else {
                     val unpaidPart = needed - availablePool
                     availablePool = 0.0
-                    if (split.dueDate < asOfDate) {
+                    if (dueDate < asOfDate) {
                         overdueSum += unpaidPart
                     }
                 }
@@ -213,7 +216,7 @@ object LedgerCalculator {
 object RevenueSplitCalculator {
 
     /**
-     * Calculates the end-of-season revenue split pro-rata based on actual partner investment shares.
+     * Calculates the end-of-season revenue split pro rata based on actual partner investment shares.
      */
     fun calculate(
         grossFactoryPayout: Double,

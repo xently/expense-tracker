@@ -23,14 +23,18 @@ import io.ktor.server.routing.post
 import io.ktor.server.routing.route
 import io.ktor.server.sse.sse
 import io.ktor.sse.ServerSentEvent
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.supervisorScope
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.parseOrNull
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import java.util.UUID
 import kotlin.time.Clock
+import kotlin.uuid.Uuid
 
 @Serializable
 data class CreateExpenseRequest(
@@ -39,14 +43,14 @@ data class CreateExpenseRequest(
     val totalAmount: Double,
     val currency: String = "KES",
     val transactionDate: String, // ISO date string e.g. "2026-05-15"
-    val payingPartnerId: String,
+    val payingPartnerId: Uuid,
     val notes: String = "",
     val categoryName: String? = null
 )
 
 @Serializable
 data class CreateTrancheRequest(
-    val partnerId: String,
+    val partnerId: Uuid,
     val amount: Double,
     val paymentDate: String, // ISO date string e.g. "2026-05-20"
     val notes: String = "",
@@ -132,26 +136,24 @@ fun Route.apiRoutes(
         if (enableLegacyFinanceRoutes) {
             // Dashboard Summary Endpoint
             get("/dashboard") {
-                val asOfDateParam = call.request.queryParameters["asOfDate"]
-                val asOfDate = if (!asOfDateParam.isNullOrBlank()) {
-                    runCatching { LocalDate.parse(asOfDateParam) }
-                        .getOrDefault(LocalDate(year = 2026, month = 11, day = 2))
-                } else {
-                    LocalDate(year = 2026, month = 11, day = 2)
+                val asOfDate = call.request.queryParameters["asOfDate"]
+                    ?.let(LocalDate::parseOrNull)
+                    ?: LocalDate(year = 2026, month = 11, day = 2)
+
+                val summary = supervisorScope {
+                    val expenses = async { repositoryProvider.expenseRepository.getAll() }
+                    val tranches = async { repositoryProvider.trancheRepository.getAll() }
+                    val notifications = async { repositoryProvider.notificationRepository.getAll() }
+                    val partners = async { repositoryProvider.partnerRepository.getAll() }
+
+                    LedgerCalculator.computeDashboardSummary(
+                        expenses = expenses.await(),
+                        tranches = tranches.await(),
+                        notifications = notifications.await(),
+                        partners = partners.await(),
+                        asOfDate = asOfDate
+                    )
                 }
-
-                val expenses = repositoryProvider.expenseRepository.getAll()
-                val tranches = repositoryProvider.trancheRepository.getAll()
-                val notifications = repositoryProvider.notificationRepository.getAll()
-                val partners = repositoryProvider.partnerRepository.getAll()
-
-                val summary = LedgerCalculator.computeDashboardSummary(
-                    expenses = expenses,
-                    tranches = tranches,
-                    notifications = notifications,
-                    partners = partners,
-                    asOfDate = asOfDate
-                )
                 call.respond(summary)
             }
 
@@ -163,11 +165,12 @@ fun Route.apiRoutes(
                 }
 
                 get("/{id}") {
-                    val id = call.parameters["id"] ?: return@get call.respond(
-                        HttpStatusCode.BadRequest,
-                        "Missing id"
-                    )
-                    val expense = repositoryProvider.expenseRepository.getById(id)
+                    val id = call.parameters["id"]?.let(Uuid::parse)
+                        ?: return@get call.respond(
+                            HttpStatusCode.BadRequest,
+                            "Missing id"
+                        )
+                    val expense = repositoryProvider.expenseRepository.getById(id = id)
                     if (expense != null) {
                         call.respond(expense)
                     } else {
@@ -177,16 +180,15 @@ fun Route.apiRoutes(
 
                 post {
                     val req = call.receive<CreateExpenseRequest>()
-                    val txDate = runCatching { LocalDate.parse(req.transactionDate) }.getOrElse {
-                        currentLocalDateTime().date
-                    }
+                    val txDate = LocalDate.parseOrNull(req.transactionDate)
+                        ?: currentLocalDateTime().date
                     val category = ExpenseCategory.fromString(req.category)
                     val partners = repositoryProvider.partnerRepository.getAll()
                     val splits =
                         ExpenseCalculator.calculateSplits(req.totalAmount, txDate, partners)
 
                     val expense = Expense(
-                        id = "exp-${UUID.randomUUID().toString().take(8)}",
+                        id = Uuid.generateV7(),
                         title = req.title,
                         category = category,
                         totalAmount = req.totalAmount,
@@ -198,19 +200,19 @@ fun Route.apiRoutes(
                         createdAtEpochMs = System.currentTimeMillis()
                     )
 
-                    val saved = repositoryProvider.expenseRepository.create(expense)
-                    eventBroadcaster.broadcast(ServerEvent.ExpenseCreated(saved))
+                    val saved = repositoryProvider.expenseRepository.create(expense = expense)
+                    eventBroadcaster.broadcast(ServerEvent.ExpenseCreated(expense = saved))
                     call.respond(HttpStatusCode.Created, saved)
                 }
 
                 delete("/{id}") {
-                    val id = call.parameters["id"] ?: return@delete call.respond(
+                    val id = call.parameters["id"]?.let(Uuid::parse) ?: return@delete call.respond(
                         HttpStatusCode.BadRequest,
                         "Missing id"
                     )
-                    val deleted = repositoryProvider.expenseRepository.delete(id)
+                    val deleted = repositoryProvider.expenseRepository.delete(id = id)
                     if (deleted) {
-                        eventBroadcaster.broadcast(ServerEvent.ExpenseDeleted(id))
+                        eventBroadcaster.broadcast(ServerEvent.ExpenseDeleted(expenseId = id))
                         call.respond(HttpStatusCode.OK, DeleteResponse(deleted = true))
                     } else {
                         call.respond(HttpStatusCode.NotFound, "Expense not found")
@@ -222,8 +224,9 @@ fun Route.apiRoutes(
             route("/tranches") {
                 get {
                     val partnerId = call.request.queryParameters["partnerId"]
-                    val tranches = if (!partnerId.isNullOrBlank()) {
-                        repositoryProvider.trancheRepository.getByPartnerId(partnerId)
+                        ?.let(Uuid::parseOrNull)
+                    val tranches = if (partnerId != null) {
+                        repositoryProvider.trancheRepository.getByPartnerId(partnerId = partnerId)
                     } else {
                         repositoryProvider.trancheRepository.getAll()
                     }
@@ -232,12 +235,11 @@ fun Route.apiRoutes(
 
                 post {
                     val req = call.receive<CreateTrancheRequest>()
-                    val payDate = runCatching { LocalDate.parse(req.paymentDate) }.getOrElse {
-                        currentLocalDateTime().date
-                    }
+                    val payDate = LocalDate.parseOrNull(req.paymentDate)
+                        ?: currentLocalDateTime().date
 
                     val tranche = TranchePayment(
-                        id = "tr-${UUID.randomUUID().toString().take(8)}",
+                        id = Uuid.generateV7(),
                         partnerId = req.partnerId,
                         amount = req.amount,
                         paymentDate = payDate,
@@ -260,36 +262,29 @@ fun Route.apiRoutes(
                 }
 
                 get("/{id}/ledger") {
-                    val id = call.parameters["id"] ?: return@get call.respond(
-                        HttpStatusCode.BadRequest,
-                        "Missing partner id"
-                    )
-                    val asOfDateParam = call.request.queryParameters["asOfDate"]
-                    val asOfDate = if (!asOfDateParam.isNullOrBlank()) {
-                        runCatching { LocalDate.parse(asOfDateParam) }.getOrDefault(
-                            LocalDate(
-                                2026,
-                                11,
-                                2
-                            )
+                    val partnerId = call.parameters["id"]?.let(Uuid::parse)
+                        ?: return@get call.respond(
+                            HttpStatusCode.BadRequest,
+                            "Missing partner id"
                         )
-                    } else {
-                        LocalDate(2026, 11, 2)
+                    val asOfDate = call.request.queryParameters["asOfDate"]
+                        ?.let(LocalDate::parseOrNull)
+                        ?: LocalDate(2026, 11, 2)
+
+                    val summaries = supervisorScope {
+                        val expenses = async { repositoryProvider.expenseRepository.getAll() }
+                        val tranches = async { repositoryProvider.trancheRepository.getAll() }
+                        val partners = async { repositoryProvider.partnerRepository.getAll() }
+
+                        LedgerCalculator.computePartnerSummaries(
+                            expenses = expenses.await(),
+                            tranches = tranches.await(),
+                            partners = partners.await(),
+                            asOfDate = asOfDate
+                        )
                     }
 
-                    val expenses = repositoryProvider.expenseRepository.getAll()
-                    val tranches = repositoryProvider.trancheRepository.getAll()
-                    val partners = repositoryProvider.partnerRepository.getAll()
-
-                    val summaries = LedgerCalculator.computePartnerSummaries(
-                        expenses = expenses,
-                        tranches = tranches,
-                        partners = partners,
-                        asOfDate = asOfDate
-                    )
-
-                    val partnerSummary =
-                        summaries.firstOrNull { it.partnerId.equals(id, ignoreCase = true) }
+                    val partnerSummary = summaries.firstOrNull { it.partnerId == partnerId }
                     if (partnerSummary != null) {
                         call.respond(partnerSummary)
                     } else {
@@ -302,16 +297,18 @@ fun Route.apiRoutes(
             route("/revenue-split") {
                 post {
                     val req = call.receive<RevenueSplitRequest>()
-                    val expenses = repositoryProvider.expenseRepository.getAll()
-                    val tranches = repositoryProvider.trancheRepository.getAll()
-                    val partners = repositoryProvider.partnerRepository.getAll()
+                    val summaries = supervisorScope {
+                        val expenses = async { repositoryProvider.expenseRepository.getAll() }
+                        val tranches = async { repositoryProvider.trancheRepository.getAll() }
+                        val partners = async { repositoryProvider.partnerRepository.getAll() }
 
-                    val summaries = LedgerCalculator.computePartnerSummaries(
-                        expenses = expenses,
-                        tranches = tranches,
-                        partners = partners,
-                        asOfDate = LocalDate(year = 2026, month = 11, day = 2)
-                    )
+                        LedgerCalculator.computePartnerSummaries(
+                            expenses = expenses.await(),
+                            tranches = tranches.await(),
+                            partners = partners.await(),
+                            asOfDate = LocalDate(year = 2026, month = 11, day = 2)
+                        )
+                    }
 
                     val calculation = RevenueSplitCalculator.calculate(
                         grossFactoryPayout = req.grossFactoryPayout,
@@ -325,9 +322,12 @@ fun Route.apiRoutes(
             // Notifications & Alerts Routes
             route("/notifications") {
                 get {
-                    val partnerId = call.request.queryParameters["partnerId"]
-                    val notifications = if (!partnerId.isNullOrBlank()) {
-                        repositoryProvider.notificationRepository.getByPartnerId(partnerId)
+                    val partnerId =
+                        call.request.queryParameters["partnerId"]?.let(Uuid::parseOrNull)
+                    val notifications = if (partnerId != null) {
+                        repositoryProvider.notificationRepository.getByPartnerId(
+                            partnerId = partnerId
+                        )
                     } else {
                         repositoryProvider.notificationRepository.getAll()
                     }
@@ -335,13 +335,9 @@ fun Route.apiRoutes(
                 }
 
                 post("/trigger-check") {
-                    val asOfDateParam = call.request.queryParameters["asOfDate"]
-                    val asOfDate = if (!asOfDateParam.isNullOrBlank()) {
-                        runCatching { LocalDate.parse(asOfDateParam) }
-                            .getOrDefault(LocalDate(year = 2026, month = 11, day = 2))
-                    } else {
-                        LocalDate(year = 2026, month = 11, day = 2)
-                    }
+                    val asOfDate = call.request.queryParameters["asOfDate"]
+                        ?.let(LocalDate::parseOrNull)
+                        ?: LocalDate(year = 2026, month = 11, day = 2)
                     val dispatched =
                         overdueNotificationManager.checkAndDispatchOverdueNotifications(asOfDate)
                     call.respond(
@@ -365,6 +361,7 @@ fun Route.apiRoutes(
                         send(ServerSentEvent(data = eventData, event = eventName))
                     }
                 } catch (e: Exception) {
+                    if (e is CancellationException) throw e
                     // Client disconnected
                 }
             }

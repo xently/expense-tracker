@@ -44,6 +44,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.uuid.Uuid
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ProjectWorkspaceViewModelTest {
@@ -59,7 +60,7 @@ class ProjectWorkspaceViewModelTest {
 
     @Test
     fun formEventsOpenAndDismissTheSharedExpenseAndPaymentForms() {
-        val api = FakeProjectApi().apply { projects += project("form-project") }
+        val api = FakeProjectApi().apply { projects += project(Uuid.generateV7()) }
         val viewModel = ProjectWorkspaceViewModel(api)
         viewModel.onEvent(ProjectWorkspaceEvent.Connect(SERVICE_URL, TOKEN))
 
@@ -79,7 +80,7 @@ class ProjectWorkspaceViewModelTest {
 
     @Test
     fun refreshHasSeparateProgressAndIgnoresDuplicateRefreshes() {
-        val api = FakeProjectApi().apply { projects += project("refresh-project") }
+        val api = FakeProjectApi().apply { projects += project(Uuid.generateV7()) }
         val viewModel = ProjectWorkspaceViewModel(api)
         viewModel.onEvent(ProjectWorkspaceEvent.Connect(SERVICE_URL, TOKEN))
         assertFalse(viewModel.state.value.isRefreshing)
@@ -101,7 +102,7 @@ class ProjectWorkspaceViewModelTest {
     @Test
     fun requestErrorsCanBeDismissedAndReportedAgain() {
         val api = FakeProjectApi().apply {
-            projects += project("error-project")
+            projects += project(Uuid.generateV7())
             failMemberLoad = true
         }
         val viewModel = ProjectWorkspaceViewModel(api)
@@ -136,15 +137,15 @@ class ProjectWorkspaceViewModelTest {
 
     @Test
     fun cancellationDuringCacheReadIsNotReportedAsARequestFailure() {
-        val api = FakeProjectApi().apply { projects += project("cache-read") }
+        val api = FakeProjectApi().apply { projects += project(Uuid.generateV7()) }
         val cache = object : WorkspaceCache {
-            override suspend fun read(projectId: String): CachedProjectSnapshot? {
+            override suspend fun read(projectId: Uuid): CachedProjectSnapshot? {
                 throw CancellationException("cache read cancelled")
             }
 
             override suspend fun write(snapshot: CachedProjectSnapshot) = Unit
 
-            override suspend fun clear(projectId: String) = Unit
+            override suspend fun clear(projectId: Uuid) = Unit
         }
         val viewModel = ProjectWorkspaceViewModel(api, cache)
 
@@ -156,15 +157,15 @@ class ProjectWorkspaceViewModelTest {
 
     @Test
     fun cancellationDuringCacheWriteIsNotReportedAsARequestFailure() {
-        val api = FakeProjectApi().apply { projects += project("cache-write") }
+        val api = FakeProjectApi().apply { projects += project(Uuid.generateV7()) }
         val cache = object : WorkspaceCache {
-            override suspend fun read(projectId: String): CachedProjectSnapshot? = null
+            override suspend fun read(projectId: Uuid): CachedProjectSnapshot? = null
 
             override suspend fun write(snapshot: CachedProjectSnapshot) {
                 throw CancellationException("cache write cancelled")
             }
 
-            override suspend fun clear(projectId: String) = Unit
+            override suspend fun clear(projectId: Uuid) = Unit
         }
         val viewModel = ProjectWorkspaceViewModel(api, cache)
         viewModel.onEvent(ProjectWorkspaceEvent.Connect(SERVICE_URL, TOKEN))
@@ -180,21 +181,22 @@ class ProjectWorkspaceViewModelTest {
             )
         )
 
-        assertEquals("expense-1", viewModel.state.value.expenses.single().id)
+        assertEquals(EXPENSE_ID, viewModel.state.value.expenses.single().id)
         assertNull(viewModel.state.value.error)
         assertFalse(viewModel.state.value.isLoading)
     }
 
     @Test
     fun singleProjectIsSelectedAutomatically() {
-        val api = FakeProjectApi().apply { projects += project("only") }
+        val projectOnlyId = Uuid.generateV7()
+        val api = FakeProjectApi().apply { projects += project(projectOnlyId) }
         val viewModel = ProjectWorkspaceViewModel(api)
 
         viewModel.onEvent(ProjectWorkspaceEvent.Connect(SERVICE_URL, TOKEN))
 
         assertEquals(WorkspacePhase.PROJECT, viewModel.state.value.phase)
-        assertEquals("only", viewModel.state.value.selectedProjectId)
-        assertEquals(listOf("only"), api.loadedProjectIds)
+        assertEquals(projectOnlyId, viewModel.state.value.selectedProjectId)
+        assertEquals(listOf(projectOnlyId), api.loadedProjectIds)
     }
 
     @Test
@@ -210,11 +212,15 @@ class ProjectWorkspaceViewModelTest {
 
     @Test
     fun multipleProjectsRequireExplicitSelectionAndLoadOnlyChosenProject() {
+        val projectOneId = Uuid.generateV7()
+        val projectTwoId = Uuid.generateV7()
+        val expenseOneId = Uuid.generateV7()
+        val expenseTwoId = Uuid.generateV7()
         val api = FakeProjectApi().apply {
-            projects += project("one")
-            projects += project("two")
-            expensesByProject["one"] = listOf(expense("one-expense"))
-            expensesByProject["two"] = listOf(expense("two-expense"))
+            projects += project(projectOneId)
+            projects += project(projectTwoId)
+            expensesByProject[projectOneId] = listOf(expense(expenseOneId))
+            expensesByProject[projectTwoId] = listOf(expense(expenseTwoId))
         }
         val viewModel = ProjectWorkspaceViewModel(api)
 
@@ -222,32 +228,34 @@ class ProjectWorkspaceViewModelTest {
         assertEquals(WorkspacePhase.PROJECTS, viewModel.state.value.phase)
         assertNull(viewModel.state.value.selectedProjectId)
 
-        viewModel.onEvent(ProjectWorkspaceEvent.SelectProject("two"))
+        viewModel.onEvent(ProjectWorkspaceEvent.SelectProject(projectTwoId))
 
-        assertEquals("two", viewModel.state.value.selectedProjectId)
-        assertEquals(listOf("two-expense"), viewModel.state.value.expenses.map { it.id })
-        assertEquals(listOf("two"), api.loadedProjectIds)
+        assertEquals(projectTwoId, viewModel.state.value.selectedProjectId)
+        assertEquals(listOf(expenseTwoId), viewModel.state.value.expenses.map { it.id })
+        assertEquals(listOf(projectTwoId), api.loadedProjectIds)
     }
 
     @Test
     fun returningFromProjectSwitcherRestoresTheSameProjectAndTab() {
+        val projectOneId = Uuid.generateV7()
+        val projectTwoId = Uuid.generateV7()
         val api = FakeProjectApi().apply {
-            projects += project("one")
-            projects += project("two")
+            projects += project(projectOneId)
+            projects += project(projectTwoId)
         }
         val viewModel = ProjectWorkspaceViewModel(api)
         viewModel.onEvent(ProjectWorkspaceEvent.Connect(SERVICE_URL, TOKEN))
-        viewModel.onEvent(ProjectWorkspaceEvent.SelectProject("one"))
+        viewModel.onEvent(ProjectWorkspaceEvent.SelectProject(projectOneId))
         viewModel.onEvent(ProjectWorkspaceEvent.SelectTab(NavigationTab.PARTNERS))
         viewModel.onEvent(ProjectWorkspaceEvent.BackToProjects)
 
         assertEquals(WorkspacePhase.PROJECTS, viewModel.state.value.phase)
-        assertEquals("one", viewModel.state.value.selectedProjectId)
+        assertEquals(projectOneId, viewModel.state.value.selectedProjectId)
 
         viewModel.onEvent(ProjectWorkspaceEvent.ReturnToProject)
 
         assertEquals(WorkspacePhase.PROJECT, viewModel.state.value.phase)
-        assertEquals("one", viewModel.state.value.selectedProjectId)
+        assertEquals(projectOneId, viewModel.state.value.selectedProjectId)
         assertEquals(NavigationTab.PARTNERS, viewModel.state.value.selectedTab)
     }
 
@@ -264,7 +272,7 @@ class ProjectWorkspaceViewModelTest {
 
     @Test
     fun creatingProjectFromSwitcherOpensTheNewProject() {
-        val api = FakeProjectApi().apply { projects += project("existing") }
+        val api = FakeProjectApi().apply { projects += project(Uuid.generateV7()) }
         val viewModel = ProjectWorkspaceViewModel(api)
         viewModel.onEvent(ProjectWorkspaceEvent.Connect(SERVICE_URL, TOKEN))
         viewModel.onEvent(ProjectWorkspaceEvent.BackToProjects)
@@ -272,7 +280,7 @@ class ProjectWorkspaceViewModelTest {
         viewModel.onEvent(ProjectWorkspaceEvent.CreateProject("New project", "", listOf("Tools")))
 
         assertEquals(WorkspacePhase.PROJECT, viewModel.state.value.phase)
-        assertEquals("created", viewModel.state.value.selectedProjectId)
+        assertEquals(CREATED_PROJECT_ID, viewModel.state.value.selectedProjectId)
         assertEquals(listOf("Tools"), viewModel.state.value.selectedProject?.expenseCategories)
     }
 
@@ -313,20 +321,23 @@ class ProjectWorkspaceViewModelTest {
 
     @Test
     fun switchingProjectsNeverShowsPreviousProjectRecordsOnLoadFailure() {
+        val projectOneId = Uuid.generateV7()
+        val projectTwoId = Uuid.generateV7()
+        val expenseOneId = Uuid.generateV7()
         val api = FakeProjectApi().apply {
-            projects += project("one")
-            projects += project("two")
-            expensesByProject["one"] = listOf(expense("one-expense"))
+            projects += project(projectOneId)
+            projects += project(projectTwoId)
+            expensesByProject[projectOneId] = listOf(expense(expenseOneId))
         }
         val viewModel = ProjectWorkspaceViewModel(api)
         viewModel.onEvent(ProjectWorkspaceEvent.Connect(SERVICE_URL, TOKEN))
-        viewModel.onEvent(ProjectWorkspaceEvent.SelectProject("one"))
-        assertEquals(listOf("one-expense"), viewModel.state.value.expenses.map { it.id })
+        viewModel.onEvent(ProjectWorkspaceEvent.SelectProject(projectOneId))
+        assertEquals(listOf(expenseOneId), viewModel.state.value.expenses.map { it.id })
 
-        api.failMemberProjects += "two"
-        viewModel.onEvent(ProjectWorkspaceEvent.SelectProject("two"))
+        api.failMemberProjects += projectTwoId
+        viewModel.onEvent(ProjectWorkspaceEvent.SelectProject(projectTwoId))
 
-        assertEquals("two", viewModel.state.value.selectedProjectId)
+        assertEquals(projectTwoId, viewModel.state.value.selectedProjectId)
         assertEquals(emptyList(), viewModel.state.value.expenses)
         assertEquals(emptyList(), viewModel.state.value.memberships)
     }
@@ -339,10 +350,10 @@ class ProjectWorkspaceViewModelTest {
         val viewModel = ProjectWorkspaceViewModel(api)
         viewModel.onEvent(ProjectWorkspaceEvent.Connect(SERVICE_URL, TOKEN))
 
-        viewModel.onEvent(ProjectWorkspaceEvent.RespondToInvitation("invite-1", accept = true))
+        viewModel.onEvent(ProjectWorkspaceEvent.RespondToInvitation(INVITE_ID, accept = true))
 
         assertEquals(WorkspacePhase.PROJECT, viewModel.state.value.phase)
-        assertEquals("invited-project", viewModel.state.value.selectedProjectId)
+        assertEquals(PROJECT_ID, viewModel.state.value.selectedProjectId)
         assertEquals(
             ProjectInvitationStatus.ACCEPTED,
             viewModel.state.value.invitations.single().status
@@ -365,8 +376,8 @@ class ProjectWorkspaceViewModelTest {
 
     @Test
     fun cachedProjectSnapshotRemainsVisibleWhenRefreshFails() {
-        val project = project("cached")
-        val cachedExpense = expense("cached-expense")
+        val project = project(Uuid.generateV7())
+        val cachedExpense = expense(Uuid.generateV7())
         val cache = InMemoryWorkspaceCache(
             listOf(
                 CachedProjectSnapshot(
@@ -400,13 +411,15 @@ class ProjectWorkspaceViewModelTest {
 
     @Test
     fun financeWritesUseTheSelectedProjectAndAuthenticatedPartner() {
+        val projectOneId = Uuid.generateV7()
+        val projectTwoId = Uuid.generateV7()
         val api = FakeProjectApi().apply {
-            projects += project("one")
-            projects += project("two")
+            projects += project(projectOneId)
+            projects += project(projectTwoId)
         }
         val viewModel = ProjectWorkspaceViewModel(api)
         viewModel.onEvent(ProjectWorkspaceEvent.Connect(SERVICE_URL, TOKEN))
-        viewModel.onEvent(ProjectWorkspaceEvent.SelectProject("two"))
+        viewModel.onEvent(ProjectWorkspaceEvent.SelectProject(projectTwoId))
 
         viewModel.onEvent(
             ProjectWorkspaceEvent.CreateExpense(
@@ -427,23 +440,23 @@ class ProjectWorkspaceViewModelTest {
             )
         )
 
-        assertEquals("two", api.lastExpenseProjectId)
-        assertEquals("two", api.lastTrancheProjectId)
+        assertEquals(projectTwoId, api.lastExpenseProjectId)
+        assertEquals(projectTwoId, api.lastTrancheProjectId)
         assertEquals(USER.id, api.lastTranchePayload?.partnerId)
-        assertEquals("expense-1", viewModel.state.value.expenses.single().id)
-        assertEquals("tranche-1", viewModel.state.value.tranches.single().id)
+        assertEquals(EXPENSE_ID, viewModel.state.value.expenses.single().id)
+        assertEquals(TRANCHE_ID, viewModel.state.value.tranches.single().id)
 
         viewModel.onEvent(ProjectWorkspaceEvent.UpdateRevenue("10000", "2000"))
         viewModel.onEvent(ProjectWorkspaceEvent.CalculateRevenueSplit)
 
-        assertEquals("two", api.lastRevenueProjectId)
+        assertEquals(projectTwoId, api.lastRevenueProjectId)
         assertEquals(10_000.0, api.lastRevenuePayload?.grossFactoryPayout)
         assertEquals(8_000.0, viewModel.state.value.revenueCalculation?.netFactoryPayout)
     }
 
     @Test
     fun invalidRevenueValuesAreRejectedBeforeCallingTheServer() {
-        val api = FakeProjectApi().apply { projects += project("project") }
+        val api = FakeProjectApi().apply { projects += project(Uuid.generateV7()) }
         val viewModel = ProjectWorkspaceViewModel(api)
         viewModel.onEvent(ProjectWorkspaceEvent.Connect(SERVICE_URL, TOKEN))
         viewModel.onEvent(ProjectWorkspaceEvent.UpdateRevenue("-1", "10"))
@@ -457,7 +470,7 @@ class ProjectWorkspaceViewModelTest {
     @Test
     fun failedExpenseWriteDoesNotOptimisticallyAddRecord() {
         val api = FakeProjectApi().apply {
-            projects += project("project")
+            projects += project(Uuid.generateV7())
             failExpenseCreation = true
         }
         val viewModel = ProjectWorkspaceViewModel(api)
@@ -494,19 +507,19 @@ class ProjectWorkspaceViewModelTest {
     private class FakeProjectApi : ProjectApi {
         val projects = mutableListOf<Project>()
         val invitations = mutableListOf<ProjectInvitation>()
-        val expensesByProject = mutableMapOf<String, List<Expense>>()
-        val tranchesByProject = mutableMapOf<String, List<TranchePayment>>()
-        val loadedProjectIds = mutableListOf<String>()
-        val failMemberProjects = mutableSetOf<String>()
+        val expensesByProject = mutableMapOf<Uuid, List<Expense>>()
+        val tranchesByProject = mutableMapOf<Uuid, List<TranchePayment>>()
+        val loadedProjectIds = mutableListOf<Uuid>()
+        val failMemberProjects = mutableSetOf<Uuid>()
         var failExpenseCreation = false
         var failMemberLoad = false
         var profileNotFound = false
-        var lastExpenseProjectId: String? = null
+        var lastExpenseProjectId: Uuid? = null
         var lastExpensePayload: CreateExpensePayload? = null
         var lastProjectCategories: List<String> = emptyList()
-        var lastTrancheProjectId: String? = null
+        var lastTrancheProjectId: Uuid? = null
         var lastTranchePayload: CreateTranchePayload? = null
-        var lastRevenueProjectId: String? = null
+        var lastRevenueProjectId: Uuid? = null
         var lastRevenuePayload: RevenueSplitPayload? = null
         var getProjectsGate: CompletableDeferred<Unit>? = null
         var getProjectsCalls: Int = 0
@@ -551,21 +564,25 @@ class ProjectWorkspaceViewModelTest {
             expenseCategories: List<String>
         ): Project {
             lastProjectCategories = expenseCategories
-            return project("created", name, description).copy(expenseCategories = expenseCategories)
+            return project(
+                CREATED_PROJECT_ID,
+                name,
+                description
+            ).copy(expenseCategories = expenseCategories)
                 .also(projects::add)
         }
 
         override suspend fun invite(
             baseUrl: String,
             token: String,
-            projectId: String,
+            projectId: Uuid,
             username: String
         ): ProjectInvitation = invitation().also(invitations::add)
 
         override suspend fun respondToInvitation(
             baseUrl: String,
             token: String,
-            invitationId: String,
+            invitationId: Uuid,
             accept: Boolean
         ): ProjectInvitation {
             val old = invitations.first { it.id == invitationId }
@@ -579,7 +596,7 @@ class ProjectWorkspaceViewModelTest {
         override suspend fun getMembers(
             baseUrl: String,
             token: String,
-            projectId: String
+            projectId: Uuid
         ): List<ProjectMemberResponse> {
             loadedProjectIds += projectId
             if (failMemberLoad || projectId in failMemberProjects) throw ApiException(
@@ -594,20 +611,20 @@ class ProjectWorkspaceViewModelTest {
             )
         }
 
-        override suspend fun getExpenses(baseUrl: String, token: String, projectId: String) =
+        override suspend fun getExpenses(baseUrl: String, token: String, projectId: Uuid) =
             expensesByProject[projectId].orEmpty()
 
         override suspend fun createExpense(
             baseUrl: String,
             token: String,
-            projectId: String,
+            projectId: Uuid,
             payload: CreateExpensePayload
         ): Expense {
             if (failExpenseCreation) throw ApiException(403, "Forbidden")
             lastExpenseProjectId = projectId
             lastExpensePayload = payload
             return Expense(
-                id = "expense-1",
+                id = EXPENSE_ID,
                 title = payload.title,
                 category = ExpenseCategory.fromString(payload.category),
                 totalAmount = payload.totalAmount,
@@ -621,40 +638,39 @@ class ProjectWorkspaceViewModelTest {
         override suspend fun deleteExpense(
             baseUrl: String,
             token: String,
-            projectId: String,
-            expenseId: String
+            projectId: Uuid,
+            expenseId: Uuid
         ) {
             expensesByProject[projectId] =
                 expensesByProject[projectId].orEmpty().filterNot { it.id == expenseId }
         }
 
-        override suspend fun getTranches(baseUrl: String, token: String, projectId: String) =
+        override suspend fun getTranches(baseUrl: String, token: String, projectId: Uuid) =
             tranchesByProject[projectId].orEmpty()
 
         override suspend fun createTranche(
             baseUrl: String,
             token: String,
-            projectId: String,
+            projectId: Uuid,
             payload: CreateTranchePayload
         ): TranchePayment {
             lastTrancheProjectId = projectId
             lastTranchePayload = payload
             return TranchePayment(
-                "tranche-1",
+                TRANCHE_ID,
                 payload.partnerId,
                 payload.amount,
                 LocalDate.parse(payload.paymentDate)
-            )
-                .also {
-                    tranchesByProject[projectId] =
-                        listOf(it) + tranchesByProject[projectId].orEmpty()
-                }
+            ).also {
+                tranchesByProject[projectId] =
+                    listOf(it) + tranchesByProject[projectId].orEmpty()
+            }
         }
 
         override suspend fun calculateRevenueSplit(
             baseUrl: String,
             token: String,
-            projectId: String,
+            projectId: Uuid,
             payload: RevenueSplitPayload
         ): SeasonRevenueCalculation {
             lastRevenueProjectId = projectId
@@ -672,15 +688,26 @@ class ProjectWorkspaceViewModelTest {
     companion object {
         private const val SERVICE_URL = "https://ledger.test"
         private const val TOKEN = "session-token"
+        private val PROJECT_ID = Uuid.generateV7()
+        private val CREATED_PROJECT_ID = Uuid.generateV7()
+        private val INVITE_ID = Uuid.generateV7()
+        private val TRANCHE_ID = Uuid.generateV7()
+        private val EXPENSE_ID = Uuid.generateV7()
         private val USER =
-            ProjectUser("user-1", "partner_one", "Partner One", "partner@example.test")
+            ProjectUser(Uuid.generateV7(), "partner_one", "Partner One", "partner@example.test")
 
-        private fun project(id: String, name: String = id, description: String = "") =
-            Project(id, name, description, USER.id, 0)
+        private fun project(id: Uuid, name: String = id.toString(), description: String = "") =
+            Project(
+                id = id,
+                name = name,
+                description = description,
+                ownerUserId = USER.id,
+                createdAtEpochMs = 0
+            )
 
-        private fun expense(id: String) = Expense(
+        private fun expense(id: Uuid) = Expense(
             id = id,
-            title = id,
+            title = id.toString(),
             category = ExpenseCategory.MISCELLANEOUS,
             totalAmount = 100.0,
             transactionDate = LocalDate(2026, 4, 1),
@@ -688,10 +715,10 @@ class ProjectWorkspaceViewModelTest {
         )
 
         private fun invitation() = ProjectInvitation(
-            id = "invite-1",
-            projectId = "invited-project",
+            id = INVITE_ID,
+            projectId = PROJECT_ID,
             projectName = "Invited project",
-            inviterUserId = "owner-1",
+            inviterUserId = Uuid.generateV7(),
             inviterUsername = "owner_name",
             inviteeUserId = USER.id,
             inviteeUsername = USER.username,

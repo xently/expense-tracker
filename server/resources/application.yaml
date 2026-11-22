@@ -6,6 +6,14 @@ ktor:
     modules:
       - co.ke.xently.expense.tracker.server.ApplicationKt.mainModule
 app:
-  projectRepository: inmemory
+  projectRepository: postgres
+  demoMode: false
   enableLegacyFinanceRoutes: false
   firebaseProjectId: ""
+  database:
+    jdbcUrl: ""
+    username: ""
+    password: ""
+    maximumPoolSize: 10
+    connectionTimeoutMs: 30000
+    migrateOnStartup: false

@@ -20,32 +20,62 @@ enabled compatibility mode.
   `src/main/resources/application-dev.yaml` argument is accepted only when no file/resource exists
   at that path and the Amper classpath resource is available.
 - **Configuration keys:** `app.demoMode`, `app.projectRepository`,
-  `app.enableLegacyFinanceRoutes`, and `app.firebaseProjectId` are in the YAML file. For a durable
-  service, set `app.projectRepository: firestore` and set `app.firebaseProjectId` in the
-  deployment's YAML configuration; provide Google Application Default Credentials through the
-  runtime identity or `GOOGLE_APPLICATION_CREDENTIALS`.
+  `app.enableLegacyFinanceRoutes`, `app.firebaseProjectId`, and `app.database` are in the YAML file.
+  Production defaults to PostgreSQL and Firebase token verification; configure the database and
+  provide Google Application Default Credentials through the runtime identity or
+  `GOOGLE_APPLICATION_CREDENTIALS`.
 
 ### 2. Database Persistence
 
-The legacy finance repositories use a pluggable Repository Pattern. The default YAML selects
-in-memory project storage. The production deployment YAML can select Firestore for durable
-project-scoped storage. Firestore initialization errors are fatal and never fall back to memory.
+`PostgresRepositoryProvider` uses JetBrains Exposed 1.6.1 R2DBC (`exposed-r2dbc`),
+`r2dbc-postgresql`,
+`r2dbc-pool`, and `exposed-kotlin-datetime` for both project-scoped and legacy repositories. Primary
+keys for projects, invitations, expenses, and tranches use auto-generated UUIDv7 (`UuidTable` with
+`UuidVersion.V7`), and all tables track `created_at` and `updated_at` timestamps via
+`kotlinx-datetime`. Startup fails if connection or migration validation fails; it never falls back
+to in-memory storage. The explicitly selected in-memory provider is volatile and intended for
+development and tests.
 
-- **Project API:** `InMemoryProjectRepository` stores user profiles, projects, memberships,
-  invitations, expenses, and tranches in memory. `FirestoreProjectRepository` stores the same data
-  in Firestore, with transactional username uniqueness, project creation, invitation and membership
-  updates, and project-scoped finance writes.
-- **Firestore configuration:** Set `app.projectRepository: firestore` and `app.firebaseProjectId` in
-  YAML, configure Application Default Credentials (for example with
-  `GOOGLE_APPLICATION_CREDENTIALS`), and optionally point `FIRESTORE_EMULATOR_HOST` at a local
-  emulator. The server requires credentials/configuration to initialize and does not silently
-  switch to in-memory storage.
-- **Legacy finance repositories:** `InMemoryRepositoryProvider` contains the former seeded
-  Harrison/Herman/Vin dataset and its separate legacy Firestore adapter; `app.projectRepository`
-  controls the project-scoped API described above.
-- **Credentials:** `GOOGLE_APPLICATION_CREDENTIALS` may point to a Firebase service account key
-  JSON file (for example `/etc/secrets/firebase-adminsdk.json`); use the platform's ADC identity
-  instead where available.
+Configure `app.projectRepository: postgres` and supply `DATABASE_URL` (a PostgreSQL JDBC or R2DBC
+URL such as `r2dbc:postgresql://db.example:5432/expense_tracker` or
+`jdbc:postgresql://db.example:5432/expense_tracker?sslmode=verify-full`), `DATABASE_USER`, and
+`DATABASE_PASSWORD` through your deployment's secret manager. These environment variables take
+precedence over `app.database.jdbcUrl`, `app.database.username`, and `app.database.password` in
+YAML. Set `app.database.maximumPoolSize` and `app.database.connectionTimeoutMs` for your workload.
+Use TLS with certificate verification, restricted database privileges, backups, and monitoring in
+production. Firebase credentials are separate: set `app.firebaseProjectId` and provide ADC via the
+runtime identity or `GOOGLE_APPLICATION_CREDENTIALS` for Authentication and FCM.
+
+#### Schema migrations
+
+Versioned SQL migrations are in `server/resources/db/migration`. The Kotlin toolchain runs Flyway
+and Exposed's `exposed-migration-r2dbc` script generator directly, without a separate Gradle build
+system. Run these commands from the repository root with the three `DATABASE_*` environment
+variables set:
+
+```bash
+./kotlin run -m server -- --database info
+./kotlin run -m server -- --database migrate
+./kotlin run -m server -- --database validate
+./kotlin run -m server -- --database generate [scriptName]
+```
+
+Run migrations as a controlled deployment step using an account with the necessary DDL privileges;
+the application account should have only the required data and schema-history access. The server
+validates migration checksums and rejects pending migrations at startup. Automatic migration is
+disabled by default; `app.database.migrateOnStartup: true` opts in, requiring DDL privileges.
+Flyway clean is disabled, migrations are not applied out of order, and applied migration files
+must not be edited: create a new numbered migration instead. Back up the database before changes
+and plan backward-compatible rolling deployments.
+
+**Cutover:** Firestore is no longer a database provider. Existing Firestore records are not
+automatically transferred: export, transform, import, and reconcile users, memberships,
+invitations, categories, finance records and historical splits before switching production traffic.
+Preserve Firebase user IDs. Test the import and rollback procedure against a backup first; this
+project does not include an automated Firestore import tool.
+
+PostgreSQL integration tests use Testcontainers and require a working Docker-compatible runtime:
+`./kotlin test -m server`. When Docker is unavailable the container-backed tests are skipped.
 
 ### 3. Authentication & Authorization
 

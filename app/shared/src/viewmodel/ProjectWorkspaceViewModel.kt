@@ -36,6 +36,7 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Clock
+import kotlin.uuid.Uuid
 
 enum class WorkspacePhase {
     CREDENTIALS,
@@ -85,7 +86,7 @@ data class ProjectWorkspaceState(
     val accessToken: String = "",
     val profile: ProjectUser? = null,
     val projects: List<Project> = emptyList(),
-    val selectedProjectId: String? = null,
+    val selectedProjectId: Uuid? = null,
     val memberships: List<Pair<ProjectMembership, ProjectUser>> = emptyList(),
     val invitations: List<ProjectInvitation> = emptyList(),
     val expenses: List<Expense> = emptyList(),
@@ -133,11 +134,11 @@ sealed interface ProjectWorkspaceEvent {
         val expenseCategories: List<String> = emptyList()
     ) : ProjectWorkspaceEvent
 
-    data class SelectProject(val projectId: String) : ProjectWorkspaceEvent
+    data class SelectProject(val projectId: Uuid) : ProjectWorkspaceEvent
     data object BackToProjects : ProjectWorkspaceEvent
     data object ReturnToProject : ProjectWorkspaceEvent
     data class InvitePartner(val username: String) : ProjectWorkspaceEvent
-    data class RespondToInvitation(val invitationId: String, val accept: Boolean) :
+    data class RespondToInvitation(val invitationId: Uuid, val accept: Boolean) :
         ProjectWorkspaceEvent
 
     data class CreateExpense(
@@ -145,12 +146,12 @@ sealed interface ProjectWorkspaceEvent {
         val category: ExpenseCategory,
         val amount: Double,
         val date: LocalDate,
-        val payingPartnerId: String,
+        val payingPartnerId: Uuid,
         val notes: String,
         val categoryName: String? = null
     ) : ProjectWorkspaceEvent
 
-    data class DeleteExpense(val expenseId: String) : ProjectWorkspaceEvent
+    data class DeleteExpense(val expenseId: Uuid) : ProjectWorkspaceEvent
     data class CreateTranche(
         val amount: Double,
         val date: LocalDate,
@@ -192,15 +193,22 @@ class ProjectWorkspaceViewModel(
 
     fun onEvent(event: ProjectWorkspaceEvent) {
         when (event) {
-            is ProjectWorkspaceEvent.Connect -> connect(event.apiBaseUrl, event.accessToken)
-            is ProjectWorkspaceEvent.Register -> register(event.username, event.displayName)
+            is ProjectWorkspaceEvent.Connect -> connect(
+                apiBaseUrl = event.apiBaseUrl,
+                accessToken = event.accessToken
+            )
+
+            is ProjectWorkspaceEvent.Register -> register(
+                username = event.username,
+                displayName = event.displayName
+            )
             is ProjectWorkspaceEvent.CreateProject -> createProject(
                 name = event.name,
                 description = event.description,
                 expenseCategories = event.expenseCategories
             )
 
-            is ProjectWorkspaceEvent.SelectProject -> selectProject(event.projectId)
+            is ProjectWorkspaceEvent.SelectProject -> selectProject(projectId = event.projectId)
             ProjectWorkspaceEvent.BackToProjects -> _state.update {
                 it.copy(phase = WorkspacePhase.PROJECTS, activeForm = null)
             }
@@ -213,8 +221,8 @@ class ProjectWorkspaceViewModel(
 
             is ProjectWorkspaceEvent.InvitePartner -> invitePartner(event.username)
             is ProjectWorkspaceEvent.RespondToInvitation -> respondToInvitation(
-                event.invitationId,
-                event.accept
+                invitationId = event.invitationId,
+                accept = event.accept
             )
 
             is ProjectWorkspaceEvent.CreateExpense -> createExpense(event)
@@ -294,7 +302,7 @@ class ProjectWorkspaceViewModel(
         loadWorkspace()
     }
 
-    private suspend fun loadWorkspace(preferredProjectId: String? = _state.value.selectedProjectId) {
+    private suspend fun loadWorkspace(preferredProjectId: Uuid? = _state.value.selectedProjectId) {
         val current = _state.value
         val projects = api.getProjects(current.apiBaseUrl, current.accessToken).projects
         val invitations = api.getInvitations(current.apiBaseUrl, current.accessToken)
@@ -329,7 +337,7 @@ class ProjectWorkspaceViewModel(
             loadWorkspace(preferredProjectId = project.id)
         }
 
-    private fun selectProject(projectId: String) {
+    private fun selectProject(projectId: Uuid) {
         if (_state.value.projects.none { it.id == projectId }) return
         _state.update {
             it.copy(
@@ -344,7 +352,7 @@ class ProjectWorkspaceViewModel(
         launchRequest { loadProjectData(projectId) }
     }
 
-    private suspend fun loadProjectData(projectId: String) {
+    private suspend fun loadProjectData(projectId: Uuid) {
         val current = _state.value
         val cached = try {
             cache.read(projectId)
@@ -363,18 +371,30 @@ class ProjectWorkspaceViewModel(
                 )
             }
         }
-        val members = api.getMembers(current.apiBaseUrl, current.accessToken, projectId)
-        val expenses = api.getExpenses(current.apiBaseUrl, current.accessToken, projectId)
-        val tranches = api.getTranches(current.apiBaseUrl, current.accessToken, projectId)
+        val members = api.getMembers(
+            baseUrl = current.apiBaseUrl,
+            token = current.accessToken,
+            projectId = projectId
+        )
+        val expenses = api.getExpenses(
+            baseUrl = current.apiBaseUrl,
+            token = current.accessToken,
+            projectId = projectId
+        )
+        val tranches = api.getTranches(
+            baseUrl = current.apiBaseUrl,
+            token = current.accessToken,
+            projectId = projectId
+        )
         _state.update {
             if (it.selectedProjectId != projectId) it else it.copy(
                 memberships = members.map { member -> member.membership to member.user },
                 expenses = expenses,
                 tranches = tranches,
-                phase = WorkspacePhase.PROJECT
+                phase = WorkspacePhase.PROJECT,
             )
         }
-        saveSnapshot(projectId)
+        saveSnapshot(projectId = projectId)
     }
 
     private fun invitePartner(username: String) {
@@ -385,14 +405,24 @@ class ProjectWorkspaceViewModel(
         launchRequest {
             val current = _state.value
             val projectId = current.selectedProjectId ?: return@launchRequest
-            api.invite(current.apiBaseUrl, current.accessToken, projectId, username.trim())
+            api.invite(
+                baseUrl = current.apiBaseUrl,
+                token = current.accessToken,
+                projectId = projectId,
+                username = username.trim(),
+            )
             _state.update { it.copy(message = WorkspaceMessage.INVITATION_SENT) }
         }
     }
 
-    private fun respondToInvitation(invitationId: String, accept: Boolean) = launchRequest {
+    private fun respondToInvitation(invitationId: Uuid, accept: Boolean) = launchRequest {
         val current = _state.value
-        api.respondToInvitation(current.apiBaseUrl, current.accessToken, invitationId, accept)
+        api.respondToInvitation(
+            baseUrl = current.apiBaseUrl,
+            token = current.accessToken,
+            invitationId = invitationId,
+            accept = accept,
+        )
         loadWorkspace()
     }
 
@@ -405,18 +435,18 @@ class ProjectWorkspaceViewModel(
             val current = _state.value
             val projectId = current.selectedProjectId ?: return@launchRequest
             val saved = api.createExpense(
-                current.apiBaseUrl,
-                current.accessToken,
-                projectId,
-                CreateExpensePayload(
+                baseUrl = current.apiBaseUrl,
+                token = current.accessToken,
+                projectId = projectId,
+                payload = CreateExpensePayload(
                     title = event.title.trim(),
                     category = event.category.name,
                     categoryName = event.categoryName?.trim()?.takeIf(String::isNotEmpty),
                     totalAmount = event.amount,
                     transactionDate = event.date.toString(),
                     payingPartnerId = event.payingPartnerId,
-                    notes = event.notes.trim()
-                )
+                    notes = event.notes.trim(),
+                ),
             )
             _state.update {
                 it.copy(
@@ -428,7 +458,7 @@ class ProjectWorkspaceViewModel(
         }
     }
 
-    private fun deleteExpense(expenseId: String) {
+    private fun deleteExpense(expenseId: Uuid) {
         if (_state.value.selectedProjectId == null) {
             _state.update { it.copy(error = WorkspaceIssue.ProjectRequired) }
             return
@@ -436,7 +466,12 @@ class ProjectWorkspaceViewModel(
         launchRequest {
             val current = _state.value
             val projectId = current.selectedProjectId ?: return@launchRequest
-            api.deleteExpense(current.apiBaseUrl, current.accessToken, projectId, expenseId)
+            api.deleteExpense(
+                baseUrl = current.apiBaseUrl,
+                token = current.accessToken,
+                projectId = projectId,
+                expenseId = expenseId,
+            )
             _state.update { it.copy(expenses = it.expenses.filterNot { expense -> expense.id == expenseId }) }
             saveSnapshot(projectId)
         }
@@ -456,16 +491,16 @@ class ProjectWorkspaceViewModel(
             val projectId = current.selectedProjectId ?: return@launchRequest
             val userId = current.profile?.id ?: return@launchRequest
             val saved = api.createTranche(
-                current.apiBaseUrl,
-                current.accessToken,
-                projectId,
-                CreateTranchePayload(
+                baseUrl = current.apiBaseUrl,
+                token = current.accessToken,
+                projectId = projectId,
+                payload = CreateTranchePayload(
                     partnerId = userId,
                     amount = event.amount,
                     paymentDate = event.date.toString(),
                     referenceNumber = event.referenceNumber.trim(),
-                    notes = event.notes.trim()
-                )
+                    notes = event.notes.trim(),
+                ),
             )
             _state.update {
                 it.copy(
@@ -473,11 +508,11 @@ class ProjectWorkspaceViewModel(
                     message = WorkspaceMessage.TRANCHE_SAVED
                 )
             }
-            saveSnapshot(projectId)
+            saveSnapshot(projectId = projectId)
         }
     }
 
-    private suspend fun saveSnapshot(projectId: String) {
+    private suspend fun saveSnapshot(projectId: Uuid) {
         val current = _state.value
         val project = current.selectedProject?.takeIf { it.id == projectId } ?: return
         try {
@@ -485,10 +520,7 @@ class ProjectWorkspaceViewModel(
                 CachedProjectSnapshot(
                     project = project,
                     members = current.memberships.map { (membership, user) ->
-                        CachedProjectMember(
-                            membership,
-                            user
-                        )
+                        CachedProjectMember(membership = membership, user = user)
                     },
                     expenses = current.expenses,
                     tranches = current.tranches
@@ -524,10 +556,13 @@ class ProjectWorkspaceViewModel(
         }
         launchRequest {
             val calculation = api.calculateRevenueSplit(
-                current.apiBaseUrl,
-                current.accessToken,
-                projectId,
-                RevenueSplitPayload(grossPayout, harvestCosts)
+                baseUrl = current.apiBaseUrl,
+                token = current.accessToken,
+                projectId = projectId,
+                payload = RevenueSplitPayload(
+                    grossFactoryPayout = grossPayout,
+                    harvestOperationsExpenses = harvestCosts,
+                ),
             )
             _state.update { it.copy(revenueCalculation = calculation) }
         }

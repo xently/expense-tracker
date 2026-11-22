@@ -1,10 +1,9 @@
-@file:OptIn(kotlin.js.ExperimentalWasmJsInterop::class)
-
 package co.ke.xently.expense.tracker.data
 
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.uuid.Uuid
 
 class ProjectApiWasmJsTest {
     @Test
@@ -13,7 +12,7 @@ class ProjectApiWasmJsTest {
         try {
             val profile = KtorProjectApi().getProfile("http://localhost:8081", "demo-token")
 
-            assertEquals("browser-user", profile.id)
+            assertEquals(Uuid.parse("01a20044-7326-74a6-80a9-3afe68aa4bef"), profile.id)
             assertEquals("http://localhost:8081/api/v1/me/profile", lastFetchUrl())
             assertEquals("Bearer demo-token", lastFetchAuthorization())
         } finally {
@@ -22,25 +21,29 @@ class ProjectApiWasmJsTest {
     }
 }
 
-private fun installFetchMock(): Unit = js("""{
-    globalThis.__projectApiOriginalFetch = globalThis.fetch;
-    globalThis.fetch = async (input, init = {}) => {
-        globalThis.__projectApiFetchUrl = typeof input === "string" ? input : input.url;
-        globalThis.__projectApiFetchAuthorization = new Headers(init.headers).get("Authorization");
-        return new Response(
-            JSON.stringify({
-                id: "browser-user",
-                username: "browser-user",
-                displayName: "Browser User",
-                email: "browser@example.test"
-            }),
-            { status: 200, headers: { "Content-Type": "application/json" } }
-        );
-    };
-}""")
+private fun installFetchMock(): Unit = js(
+    // language=JS
+    code = """{
+        globalThis.__projectApiOriginalFetch = globalThis.fetch;
+        globalThis.fetch = async (input, init = {}) => {
+            globalThis.__projectApiFetchUrl = typeof input === "string" ? input : input.url;
+            globalThis.__projectApiFetchAuthorization = new Headers(init.headers).get("Authorization");
+            return new Response(
+                JSON.stringify({
+                    id: "01a20044-7326-74a6-80a9-3afe68aa4bef",
+                    username: "browser-user",
+                    displayName: "Browser User",
+                    email: "browser@example.test"
+                }),
+                { status: 200, headers: { "Content-Type": "application/json" } }
+            );
+        };
+    }"""
+)
 
 private fun lastFetchUrl(): String = js("globalThis.__projectApiFetchUrl")
 
 private fun lastFetchAuthorization(): String = js("globalThis.__projectApiFetchAuthorization")
 
-private fun restoreFetch(): Unit = js("{ globalThis.fetch = globalThis.__projectApiOriginalFetch; }")
+private fun restoreFetch(): Unit =
+    js("{ globalThis.fetch = globalThis.__projectApiOriginalFetch; }")

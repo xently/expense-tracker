@@ -3,9 +3,10 @@ package co.ke.xently.expense.tracker.server.auth
 import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlin.uuid.Uuid
 
 data class AuthenticatedUser(
-    val id: String,
+    val id: Uuid,
     val email: String,
     val name: String,
     val role: String = "partner"
@@ -29,7 +30,7 @@ class FirebaseAuthTokenVerifier(
         try {
             val decodedToken = auth.verifyIdToken(token)
             AuthenticatedUser(
-                id = decodedToken.uid,
+                id = Uuid.generateV7(),
                 email = decodedToken.email ?: "",
                 name = (decodedToken.claims["name"] as? String) ?: (decodedToken.email
                     ?: decodedToken.uid),

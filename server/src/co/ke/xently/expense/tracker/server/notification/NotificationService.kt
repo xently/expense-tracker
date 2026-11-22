@@ -13,7 +13,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
 import org.slf4j.LoggerFactory
-import java.util.UUID
+import kotlin.uuid.Uuid
 
 interface PushNotificationService {
     suspend fun sendPushNotification(
@@ -41,7 +41,7 @@ class FcmPushNotificationService(
         val fcm = messagingProvider()
         if (fcm == null) {
             logger.info("[MOCK FCM PUSH] Sent to token '$fcmToken': '$title' - '$body'")
-            return@withContext "mock-msg-${UUID.randomUUID()}"
+            return@withContext "mock-msg-${Uuid.generateV7()}"
         }
 
         try {
@@ -103,7 +103,7 @@ class OverdueNotificationManager(
                     "Reminder: Your farming expense share of KES $amountFormatted for $monthName is past due"
 
                 val notification = AppNotification(
-                    id = "notif-${UUID.randomUUID()}",
+                    id = Uuid.generateV7(),
                     partnerId = partnerId,
                     partnerName = partnerName,
                     title = title,
@@ -121,7 +121,7 @@ class OverdueNotificationManager(
                     title = title,
                     body = message,
                     data = mapOf(
-                        "partnerId" to partnerId,
+                        "partnerId" to partnerId.toString(),
                         "overdueAmount" to overdueAmount.toString(),
                         "monthYear" to "$monthName ${asOfDate.year}"
                     )

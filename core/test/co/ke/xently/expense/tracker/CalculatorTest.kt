@@ -1,12 +1,14 @@
 package co.ke.xently.expense.tracker
 
 import co.ke.xently.expense.tracker.calculator.ExpenseCalculator
+import co.ke.xently.expense.tracker.calculator.ExpenseCalculator.partnerHarrisonId
+import co.ke.xently.expense.tracker.calculator.ExpenseCalculator.partnerHermanId
+import co.ke.xently.expense.tracker.calculator.ExpenseCalculator.partnerVinId
 import co.ke.xently.expense.tracker.calculator.LedgerCalculator
 import co.ke.xently.expense.tracker.calculator.RevenueSplitCalculator
 import co.ke.xently.expense.tracker.model.ComplianceStatus
 import co.ke.xently.expense.tracker.model.Expense
 import co.ke.xently.expense.tracker.model.ExpenseCategory
-import co.ke.xently.expense.tracker.model.PartnerId
 import co.ke.xently.expense.tracker.model.PartnerLedgerSummary
 import co.ke.xently.expense.tracker.model.Project
 import co.ke.xently.expense.tracker.model.TranchePayment
@@ -14,16 +16,19 @@ import kotlinx.datetime.LocalDate
 import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.uuid.Uuid
 
 class CalculatorTest {
 
     @Test
     fun legacyProjectAndExpenseRecordsDeserializeWithoutCategoryFields() {
         val project = Json.decodeFromString<Project>(
-            """{"id":"p1","name":"Old","description":"","ownerUserId":"u1","createdAtEpochMs":1}"""
+            // language=JSON
+            """{"id":"01a1fe62-fdb9-753b-857c-72a5fec8cdd8","name":"Old","description":"","ownerUserId":"01a1fe63-3f48-7063-9d01-ba902932599b","createdAtEpochMs":1}"""
         )
         val expense = Json.decodeFromString<Expense>(
-            """{"id":"e1","title":"Seeds","category":"SEEDLINGS","totalAmount":100.0,"transactionDate":"2026-05-01","payingPartnerId":"u1"}"""
+            // language=JSON
+            """{"id":"01a1fe63-1b4f-74d7-b759-5a9d4a5e136d","title":"Seeds","category":"SEEDLINGS","totalAmount":100.0,"transactionDate":"2026-05-01","payingPartnerId":"01a1fe63-6cea-707e-836a-f890b76134bc"}"""
         )
 
         assertEquals(emptyList(), project.expenseCategories)
@@ -60,12 +65,12 @@ class CalculatorTest {
     fun testLedgerBalancesAndComplianceStatus() {
         val date1 = LocalDate(2026, 5, 1)
         val exp1 = Expense(
-            id = "exp-1",
+            id = Uuid.generateV7(),
             title = "Fertilizer purchase",
             category = ExpenseCategory.FERTILIZER,
             totalAmount = 90000.0,
             transactionDate = date1,
-            payingPartnerId = PartnerId.HARRISON.name,
+            payingPartnerId = partnerHarrisonId,
             splits = ExpenseCalculator.calculateSplits(90000.0, date1)
         )
 
@@ -73,8 +78,8 @@ class CalculatorTest {
         // Herman pays a tranche of 30,000.
         // Vin pays nothing.
         val trancheHerman = TranchePayment(
-            id = "tr-1",
-            partnerId = PartnerId.HERMAN.name,
+            id = Uuid.generateV7(),
+            partnerId = partnerHermanId,
             amount = 30000.0,
             paymentDate = LocalDate(2026, 5, 15)
         )
@@ -86,9 +91,9 @@ class CalculatorTest {
             asOfDate = asOfDate
         )
 
-        val harrison = summaries.first { it.partnerId == PartnerId.HARRISON.name }
-        val herman = summaries.first { it.partnerId == PartnerId.HERMAN.name }
-        val vin = summaries.first { it.partnerId == PartnerId.VIN.name }
+        val harrison = summaries.first { it.partnerId == partnerHarrisonId }
+        val herman = summaries.first { it.partnerId == partnerHermanId }
+        val vin = summaries.first { it.partnerId == partnerVinId }
 
         // Harrison: contributed 90000, obligated 30000, netBalance = +60000, Paid in Full
         assertEquals(90000.0, harrison.totalContributed)
@@ -112,14 +117,15 @@ class CalculatorTest {
 
     @Test
     fun dashboardCategoryBreakdownPreservesCustomCategoryNames() {
+        val harrisonId = Uuid.generateV7()
         val expense = Expense(
-            id = "custom-expense",
+            id = Uuid.generateV7(),
             title = "Soil sample",
             category = ExpenseCategory.MISCELLANEOUS,
             categoryName = "Soil testing",
             totalAmount = 1250.0,
             transactionDate = LocalDate(2026, 5, 1),
-            payingPartnerId = PartnerId.HARRISON.name
+            payingPartnerId = harrisonId
         )
 
         val summary = LedgerCalculator.computeDashboardSummary(
@@ -135,9 +141,12 @@ class CalculatorTest {
 
     @Test
     fun testRevenueSplitCalculation() {
+        val harrisonId = Uuid.generateV7()
+        val hermanId = Uuid.generateV7()
+        val vinId = Uuid.generateV7()
         val summaries = listOf(
             PartnerLedgerSummary(
-                partnerId = PartnerId.HARRISON.name,
+                partnerId = harrisonId,
                 partnerName = "Harrison",
                 directOutOfPocket = 60000.0,
                 cashTranches = 0.0,
@@ -149,7 +158,7 @@ class CalculatorTest {
                 investmentSharePercentage = 50.0
             ),
             PartnerLedgerSummary(
-                partnerId = PartnerId.HERMAN.name,
+                partnerId = hermanId,
                 partnerName = "Herman",
                 directOutOfPocket = 0.0,
                 cashTranches = 36000.0,
@@ -161,7 +170,7 @@ class CalculatorTest {
                 investmentSharePercentage = 30.0
             ),
             PartnerLedgerSummary(
-                partnerId = PartnerId.VIN.name,
+                partnerId = vinId,
                 partnerName = "Vin",
                 directOutOfPocket = 0.0,
                 cashTranches = 24000.0,
@@ -181,9 +190,9 @@ class CalculatorTest {
         assertEquals(250000.0, calc.netFactoryPayout)
         assertEquals(120000.0, calc.totalProjectInvestment)
 
-        val harrison = calc.partnerSettlements.first { it.partnerId == PartnerId.HARRISON.name }
-        val herman = calc.partnerSettlements.first { it.partnerId == PartnerId.HERMAN.name }
-        val vin = calc.partnerSettlements.first { it.partnerId == PartnerId.VIN.name }
+        val harrison = calc.partnerSettlements.first { it.partnerId == harrisonId }
+        val herman = calc.partnerSettlements.first { it.partnerId == hermanId }
+        val vin = calc.partnerSettlements.first { it.partnerId == vinId }
 
         assertEquals(50.0, harrison.investmentSharePercentage)
         assertEquals(125000.0, harrison.netPayoutShare)

@@ -66,6 +66,7 @@ import co.ke.xently.expense.tracker.theme.Icons
 import co.ke.xently.expense.tracker.viewmodel.ProjectWorkspaceEvent
 import co.ke.xently.expense.tracker.viewmodel.ProjectWorkspaceState
 import org.jetbrains.compose.resources.stringResource
+import kotlin.uuid.Uuid
 
 @Composable
 internal fun ExpensesScreen(
@@ -269,7 +270,7 @@ private fun ExpenseDetailCard(
 @Composable
 private fun partnerName(
     state: ProjectWorkspaceState,
-    payingPartnerId: String
+    payingPartnerId: Uuid
 ): String = remember(state.partners) {
     state.partners.firstOrNull { it.id == payingPartnerId }?.name
 } ?: stringResource(Res.string.partner_no_longer_listed)
