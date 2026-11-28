@@ -79,20 +79,13 @@ PostgreSQL integration tests use Testcontainers and require a working Docker-com
 
 ### 3. Authentication & Authorization
 
-Project endpoints require a valid `Authorization: Bearer <token>` header. The authenticated subject
-is obtained only from the verifier; user IDs and project membership are not accepted from request
-bodies.
+Project endpoints are protected with Ktor's `Oidc` plugin (`authenticateWith(oauth2.jwtBearer)`),
+verifying OAuth2/OIDC JWT bearer tokens issued by `https://oauth2.xently.co.ke/realms/xently`. The
+authenticated subject (`OidcToken.Access`) is obtained from the verified token principal; user IDs
+and project membership are not accepted from request bodies.
 
-- **Default:** `FirebaseAuthTokenVerifier` verifies Firebase ID tokens. If Firebase Admin Auth is
-  unavailable, requests fail closed as unauthorized.
-- **OIDC:** `OidcAuthTokenVerifier` is an injection point for a real issuer/JWKS verifier; its
-  default callback rejects tokens. Do not treat unverified JWT-shaped strings as credentials.
-- **Demo mode:** `application-dev.yaml` enables `DevelopmentAuthTokenVerifier` for the public fixed
-  token `local-demo-token`, and seeds Vin's account, two projects, partners, expenses, a tranche and
-  an incoming invitation. It is intentionally available only with in-memory storage. Never deploy
-  this configuration: the demo token is not a secret or real authentication credential.
-- **Tests:** Pass a test verifier explicitly to `Application.module`; default `application.yaml`
-  keeps the development verifier disabled.
+- **Tests:** `Application.module` accepts an optional `configureOAuth2` hook so tests can supply
+  `OpenIdTestKeys` and `OpenIdProviderMetadata` without external network calls.
 
 ### 4. FCM Notifications & Scheduled Jobs
 

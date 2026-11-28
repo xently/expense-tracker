@@ -6,12 +6,7 @@ import co.ke.xently.expense.tracker.model.MyProjectsResponse
 import co.ke.xently.expense.tracker.model.Project
 import co.ke.xently.expense.tracker.model.ProjectInvitation
 import co.ke.xently.expense.tracker.model.ProjectUser
-import co.ke.xently.expense.tracker.server.auth.AuthTokenVerifier
-import co.ke.xently.expense.tracker.server.auth.AuthenticatedUser
-import co.ke.xently.expense.tracker.server.auth.DevelopmentAuthTokenVerifier
-import co.ke.xently.expense.tracker.server.auth.FirebaseAuthTokenVerifier
-import co.ke.xently.expense.tracker.server.repository.DEMO_ACCESS_TOKEN
-import co.ke.xently.expense.tracker.server.repository.DEMO_USER
+import co.ke.xently.expense.tracker.server.repository.DEMO_USER_ID
 import co.ke.xently.expense.tracker.server.repository.InMemoryRepositoryProvider
 import co.ke.xently.expense.tracker.server.repository.seedDemoWorkspace
 import io.ktor.client.request.get
@@ -22,8 +17,10 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.server.auth.oidc.OidcProviderConfig
+import io.ktor.server.auth.oidc.OpenIdProviderMetadata
+import io.ktor.server.auth.oidc.OpenIdTestKeys
 import io.ktor.server.testing.testApplication
-import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -102,40 +99,67 @@ class ApplicationTest {
         }
     }
 
-    private val ownerUserId = Uuid.generateV7()
-    private val partnerUserId = Uuid.generateV7()
+    private val testIssuer = "https://oauth2.xently.co.ke/realms/xently"
+    private val testKeys = OpenIdTestKeys.rsa(
+        issuer = testIssuer,
+        audience = "*"
+    )
 
-    private val testVerifier = object : AuthTokenVerifier {
-        private val users = mapOf(
-            "owner-token" to AuthenticatedUser(
-                id = ownerUserId,
-                email = "owner@example.test",
-                name = "Owner",
-            ),
-            "partner-token" to AuthenticatedUser(
-                id = partnerUserId,
-                email = "partner@example.test",
-                name = "Partner",
-            ),
-            "outsider-token" to AuthenticatedUser(
-                id = Uuid.generateV7(),
-                email = "outsider@example.test",
-                name = "Outsider",
-            ),
-            "new-user-token" to AuthenticatedUser(
-                id = Uuid.generateV7(),
-                email = "new@example.test",
-                name = "New User",
-            )
+    private fun testOAuth2Config(): OidcProviderConfig.() -> Unit = {
+        issuer = testIssuer
+        metadata = OpenIdProviderMetadata(
+            issuer = testIssuer,
+            authorizationEndpoint = "$testIssuer/protocol/openid-connect/auth",
+            tokenEndpoint = "$testIssuer/protocol/openid-connect/token",
+            jwksUri = "$testIssuer/protocol/openid-connect/certs"
         )
-
-        override suspend fun verify(token: String): AuthenticatedUser? = users[token]
+        jwt(testKeys)
+        bearer {
+            audience = setOf("*")
+        }
     }
 
+    private fun tokenFor(userId: Uuid): String = testKeys.accessToken {
+        subject = userId.toString()
+        audience = "*"
+    }
+
+    private val ownerUserId = Uuid.generateV7()
+    private val partnerUserId = Uuid.generateV7()
+    private val outsiderUserId = Uuid.generateV7()
+    private val newUserId = Uuid.generateV7()
+
+    private val ownerToken = tokenFor(ownerUserId)
+    private val partnerToken = tokenFor(partnerUserId)
+    private val outsiderToken = tokenFor(outsiderUserId)
+    private val newUserToken = tokenFor(newUserId)
+
     @Test
-    fun firebaseVerifierFailsClosedWhenAdminAuthIsUnavailable() = runBlocking {
-        val verifier = FirebaseAuthTokenVerifier { null }
-        assertEquals(null, verifier.verify("untrusted-token"))
+    fun oidcRejectsUnauthenticatedAndInvalidTokens() = testApplication {
+        application {
+            module()
+        }
+        assertEquals(HttpStatusCode.Unauthorized, client.get("/api/v1/me/projects").status)
+        assertEquals(
+            HttpStatusCode.Unauthorized,
+            client.get("/api/v1/me/projects") {
+                header(HttpHeaders.Authorization, "Bearer untrusted-token")
+            }.status
+        )
+        val wrongIssuerKeys = OpenIdTestKeys.rsa(
+            issuer = "https://other.example.test/realms/other",
+            audience = "*"
+        )
+        val wrongToken = wrongIssuerKeys.accessToken {
+            subject = ownerUserId.toString()
+            audience = "*"
+        }
+        assertEquals(
+            HttpStatusCode.Unauthorized,
+            client.get("/api/v1/me/projects") {
+                header(HttpHeaders.Authorization, "Bearer $wrongToken")
+            }.status
+        )
     }
 
     @Test
@@ -149,13 +173,12 @@ class ApplicationTest {
     }
 
     @Test
-    fun demoWorkspaceIsSeededAndOnlyTheConfiguredDemoTokenCanAccessIt() = testApplication {
+    fun demoWorkspaceIsSeededAndAccessibleWithValidOidcToken() = testApplication {
         val repositoryProvider = InMemoryRepositoryProvider()
         val project = seedDemoWorkspace(repositoryProvider.projectRepository)
         application {
             module(
-                repositoryProvider = repositoryProvider,
-                authTokenVerifier = DevelopmentAuthTokenVerifier(mapOf(DEMO_ACCESS_TOKEN to DEMO_USER))
+                repositoryProvider = repositoryProvider
             )
         }
 
@@ -167,7 +190,7 @@ class ApplicationTest {
             }.status
         )
 
-        val headers = HttpHeaders.Authorization to "Bearer $DEMO_ACCESS_TOKEN"
+        val headers = HttpHeaders.Authorization to "Bearer ${tokenFor(DEMO_USER_ID)}"
         val profile = client.get("/api/v1/me/profile") { header(headers.first, headers.second) }
         assertEquals(HttpStatusCode.OK, profile.status)
         assertTrue(profile.bodyAsText().contains("vin"))
@@ -206,11 +229,10 @@ class ApplicationTest {
         )
         application {
             module(
-                repositoryProvider = repositoryProvider,
-                authTokenVerifier = testVerifier
+                repositoryProvider = repositoryProvider
             )
         }
-        val authHeader = HttpHeaders.Authorization to "Bearer owner-token"
+        val authHeader = HttpHeaders.Authorization to "Bearer $ownerToken"
 
         val firstProjectResponse = client.post("/api/v1/projects") {
             header(authHeader.first, authHeader.second)
@@ -440,7 +462,7 @@ class ApplicationTest {
     @Test
     fun projectMembershipAndFinanceAreScopedToAuthenticatedUsers() = testApplication {
         application {
-            module(authTokenVerifier = testVerifier)
+            module()
         }
 
         assertEquals(HttpStatusCode.Unauthorized, client.get("/api/v1/me/projects").status)
@@ -451,13 +473,13 @@ class ApplicationTest {
             setBody("""{"username":"$username","displayName":"${username.replaceFirstChar { it.uppercase() }}"}""")
         }
 
-        assertEquals(HttpStatusCode.Created, register("owner-token", "owner").status)
-        assertEquals(HttpStatusCode.Created, register("partner-token", "partner").status)
-        assertEquals(HttpStatusCode.Created, register("outsider-token", "outsider").status)
-        assertEquals(HttpStatusCode.Conflict, register("new-user-token", "partner").status)
+        assertEquals(HttpStatusCode.Created, register(ownerToken, "owner").status)
+        assertEquals(HttpStatusCode.Created, register(partnerToken, "partner").status)
+        assertEquals(HttpStatusCode.Created, register(outsiderToken, "outsider").status)
+        assertEquals(HttpStatusCode.Conflict, register(newUserToken, "partner").status)
 
         val projectResponse = client.post("/api/v1/projects") {
-            header(HttpHeaders.Authorization, "Bearer owner-token")
+            header(HttpHeaders.Authorization, "Bearer $ownerToken")
             header(HttpHeaders.ContentType, ContentType.Application.Json.toString())
             setBody("""{"name":"Community Garden","description":"Shared land"}""")
         }
@@ -465,7 +487,7 @@ class ApplicationTest {
         val project = json.decodeFromString<Project>(projectResponse.bodyAsText())
 
         val ownerProjects = client.get("/api/v1/me/projects") {
-            header(HttpHeaders.Authorization, "Bearer owner-token")
+            header(HttpHeaders.Authorization, "Bearer $ownerToken")
         }
         assertEquals(HttpStatusCode.OK, ownerProjects.status)
         assertTrue(ownerProjects.bodyAsText().contains(project.id.toString()))
@@ -473,7 +495,7 @@ class ApplicationTest {
         assertEquals(
             HttpStatusCode.NotFound,
             client.get("/api/v1/projects/${project.id}") {
-                header(HttpHeaders.Authorization, "Bearer outsider-token")
+                header(HttpHeaders.Authorization, "Bearer $outsiderToken")
             }.status
         )
         assertEquals(
@@ -485,48 +507,48 @@ class ApplicationTest {
 
         val inviteBody = """{"username":"partner"}"""
         val nonOwnerInvite = client.post("/api/v1/projects/${project.id}/invitations") {
-            header(HttpHeaders.Authorization, "Bearer partner-token")
+            header(HttpHeaders.Authorization, "Bearer $partnerToken")
             header(HttpHeaders.ContentType, ContentType.Application.Json.toString())
             setBody(inviteBody)
         }
         assertEquals(HttpStatusCode.Forbidden, nonOwnerInvite.status)
 
         val invitationResponse = client.post("/api/v1/projects/${project.id}/invitations") {
-            header(HttpHeaders.Authorization, "Bearer owner-token")
+            header(HttpHeaders.Authorization, "Bearer $ownerToken")
             header(HttpHeaders.ContentType, ContentType.Application.Json.toString())
             setBody(inviteBody)
         }
         assertEquals(HttpStatusCode.Created, invitationResponse.status)
         val invitation = json.decodeFromString<ProjectInvitation>(invitationResponse.bodyAsText())
         val duplicateInvite = client.post("/api/v1/projects/${project.id}/invitations") {
-            header(HttpHeaders.Authorization, "Bearer owner-token")
+            header(HttpHeaders.Authorization, "Bearer $ownerToken")
             header(HttpHeaders.ContentType, ContentType.Application.Json.toString())
             setBody(inviteBody)
         }
         assertEquals(HttpStatusCode.Conflict, duplicateInvite.status)
 
         val wrongUserResponse = client.post("/api/v1/invitations/${invitation.id}/respond") {
-            header(HttpHeaders.Authorization, "Bearer outsider-token")
+            header(HttpHeaders.Authorization, "Bearer $outsiderToken")
             header(HttpHeaders.ContentType, ContentType.Application.Json.toString())
             setBody("""{"accept":true}""")
         }
         assertEquals(HttpStatusCode.Forbidden, wrongUserResponse.status)
 
         val acceptResponse = client.post("/api/v1/invitations/${invitation.id}/respond") {
-            header(HttpHeaders.Authorization, "Bearer partner-token")
+            header(HttpHeaders.Authorization, "Bearer $partnerToken")
             header(HttpHeaders.ContentType, ContentType.Application.Json.toString())
             setBody("""{"accept":true}""")
         }
         assertEquals(HttpStatusCode.OK, acceptResponse.status)
         val partnerProjects = json.decodeFromString<MyProjectsResponse>(
             client.get("/api/v1/me/projects") {
-                header(HttpHeaders.Authorization, "Bearer partner-token")
+                header(HttpHeaders.Authorization, "Bearer $partnerToken")
             }.bodyAsText()
         )
         assertEquals(project.id, partnerProjects.defaultProjectId)
 
         val expenseResponse = client.post("/api/v1/projects/${project.id}/expenses") {
-            header(HttpHeaders.Authorization, "Bearer owner-token")
+            header(HttpHeaders.Authorization, "Bearer $ownerToken")
             header(HttpHeaders.ContentType, ContentType.Application.Json.toString())
             setBody(
                 """{"title":"Seeds","category":"SEEDLINGS","totalAmount":100.0,"transactionDate":"2026-04-03","payingPartnerId":"$ownerUserId"}"""
@@ -536,14 +558,14 @@ class ApplicationTest {
         assertTrue(expenseResponse.bodyAsText().contains(partnerUserId.toString()))
 
         val secondProjectResponse = client.post("/api/v1/projects") {
-            header(HttpHeaders.Authorization, "Bearer outsider-token")
+            header(HttpHeaders.Authorization, "Bearer $outsiderToken")
             header(HttpHeaders.ContentType, ContentType.Application.Json.toString())
             setBody("""{"name":"Art Collective"}""")
         }
         assertEquals(HttpStatusCode.Created, secondProjectResponse.status)
         val secondProject = json.decodeFromString<Project>(secondProjectResponse.bodyAsText())
         val secondInvitation = client.post("/api/v1/projects/${secondProject.id}/invitations") {
-            header(HttpHeaders.Authorization, "Bearer outsider-token")
+            header(HttpHeaders.Authorization, "Bearer $outsiderToken")
             header(HttpHeaders.ContentType, ContentType.Application.Json.toString())
             setBody(inviteBody)
         }
@@ -552,7 +574,7 @@ class ApplicationTest {
             json.decodeFromString<ProjectInvitation>(secondInvitation.bodyAsText()).id
         val acceptSecondInvitation =
             client.post("/api/v1/invitations/$secondInvitationId/respond") {
-                header(HttpHeaders.Authorization, "Bearer partner-token")
+                header(HttpHeaders.Authorization, "Bearer $partnerToken")
                 header(HttpHeaders.ContentType, ContentType.Application.Json.toString())
                 setBody("""{"accept":true}""")
             }
@@ -560,14 +582,14 @@ class ApplicationTest {
 
         val partnerProjectsWithMultipleMemberships = json.decodeFromString<MyProjectsResponse>(
             client.get("/api/v1/me/projects") {
-                header(HttpHeaders.Authorization, "Bearer partner-token")
+                header(HttpHeaders.Authorization, "Bearer $partnerToken")
             }.bodyAsText()
         )
         assertEquals(2, partnerProjectsWithMultipleMemberships.projects.size)
         assertEquals(null, partnerProjectsWithMultipleMemberships.defaultProjectId)
 
         val secondProjectExpenses = client.get("/api/v1/projects/${secondProject.id}/expenses") {
-            header(HttpHeaders.Authorization, "Bearer partner-token")
+            header(HttpHeaders.Authorization, "Bearer $partnerToken")
         }
         assertEquals(HttpStatusCode.OK, secondProjectExpenses.status)
         assertEquals("[]", secondProjectExpenses.bodyAsText())
@@ -575,17 +597,17 @@ class ApplicationTest {
         assertEquals(
             HttpStatusCode.NotFound,
             client.get("/api/v1/projects/${secondProject.id}") {
-                header(HttpHeaders.Authorization, "Bearer owner-token")
+                header(HttpHeaders.Authorization, "Bearer $ownerToken")
             }.status
         )
 
         val outsiderExpenses = client.get("/api/v1/projects/${project.id}/expenses") {
-            header(HttpHeaders.Authorization, "Bearer outsider-token")
+            header(HttpHeaders.Authorization, "Bearer $outsiderToken")
         }
         assertEquals(HttpStatusCode.NotFound, outsiderExpenses.status)
 
         val legacyGlobalDashboard = client.get("/api/v1/dashboard") {
-            header(HttpHeaders.Authorization, "Bearer owner-token")
+            header(HttpHeaders.Authorization, "Bearer $ownerToken")
         }
         assertEquals(HttpStatusCode.NotFound, legacyGlobalDashboard.status)
     }

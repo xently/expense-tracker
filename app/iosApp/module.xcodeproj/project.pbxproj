@@ -35,9 +35,17 @@
 /* Begin PBXFrameworksBuildPhase section */
 		1557BB65E1B8CADAEA9FD74E /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A1B2C3D4E5F6000100010002 /* AppAuth in Frameworks */,
+			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXBuildFile section */
+		A1B2C3D4E5F6000100010002 /* AppAuth in Frameworks */ = {isa = PBXBuildFile; productRef = A1B2C3D4E5F6000100010001 /* AppAuth */; };
+/* End PBXBuildFile section */
 
 /* Begin PBXGroup section */
 		0CBA68E803B94A58E2C4367E = {
@@ -77,6 +85,9 @@
 				ABA4BB4C66ADAE3CD52B0F05 /* src */,
 			);
 			name = app;
+			packageProductDependencies = (
+				A1B2C3D4E5F6000100010001 /* AppAuth */,
+			);
 			productName = app;
 			productReference = F5471A5B672532A7FE3C47D4 /* ExpenseTracker.app */;
 			productType = "com.apple.product-type.application";
@@ -100,6 +111,9 @@
 			);
 			mainGroup = 0CBA68E803B94A58E2C4367E;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				A1B2C3D4E5F6000100010000 /* XCRemoteSwiftPackageReference "AppAuth-iOS" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 877F3886C611F6AC9D73324D /* Products */;
 			projectDirPath = "";
@@ -343,6 +357,25 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		A1B2C3D4E5F6000100010000 /* XCRemoteSwiftPackageReference "AppAuth-iOS" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/openid/AppAuth-iOS";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 2.0.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		A1B2C3D4E5F6000100010001 /* AppAuth */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A1B2C3D4E5F6000100010000 /* XCRemoteSwiftPackageReference "AppAuth-iOS" */;
+			productName = AppAuth;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 8D2CC768188B7A699842A91D /* Project object */;
 }

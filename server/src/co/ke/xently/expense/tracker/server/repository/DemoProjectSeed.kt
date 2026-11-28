@@ -6,13 +6,10 @@ import co.ke.xently.expense.tracker.model.Project
 import co.ke.xently.expense.tracker.model.ProjectInvitationStatus
 import co.ke.xently.expense.tracker.model.ProjectUser
 import co.ke.xently.expense.tracker.model.TranchePayment
-import co.ke.xently.expense.tracker.server.auth.AuthenticatedUser
 import kotlinx.datetime.LocalDate
 import kotlin.uuid.Uuid
 
-const val DEMO_ACCESS_TOKEN = "local-demo-token"
 val DEMO_USER_ID = Uuid.generateV7()
-val DEMO_USER = AuthenticatedUser(DEMO_USER_ID, "vin@example.test", "Vin")
 
 suspend fun seedDemoWorkspace(repository: ProjectRepository): Project {
     val vin = ProjectUser(DEMO_USER_ID, "vin", "Vin", "vin@example.test")

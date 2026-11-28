@@ -7,8 +7,6 @@ import co.ke.xently.expense.tracker.model.Partner
 import co.ke.xently.expense.tracker.model.Project
 import co.ke.xently.expense.tracker.model.ProjectUser
 import co.ke.xently.expense.tracker.model.TranchePayment
-import co.ke.xently.expense.tracker.server.auth.AuthenticatedUser
-import co.ke.xently.expense.tracker.server.auth.DevelopmentAuthTokenVerifier
 import co.ke.xently.expense.tracker.server.module
 import io.ktor.client.request.get
 import io.ktor.client.request.header
@@ -18,6 +16,7 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.server.auth.oidc.OpenIdTestKeys
 import io.ktor.server.testing.testApplication
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -243,6 +242,17 @@ class PostgresProjectRepositoryTest {
     @Test
     fun projectRoutesUsePostgresAndRejectNonMembers() {
         val authenticatedUserId = Uuid.generateV7()
+        val outsiderUserId = Uuid.generateV7()
+        val testIssuer = "https://oauth2.xently.co.ke/realms/xently"
+        val testKeys = OpenIdTestKeys.rsa(issuer = testIssuer, audience = "*")
+        val ownerToken = testKeys.accessToken {
+            subject = authenticatedUserId.toString()
+            audience = "*"
+        }
+        val outsiderToken = testKeys.accessToken {
+            subject = outsiderUserId.toString()
+            audience = "*"
+        }
         testApplication {
             val provider = PostgresRepositoryProvider.connect(
                 PostgresConnectionSettings(
@@ -251,32 +261,19 @@ class PostgresProjectRepositoryTest {
                     password = postgres.password
                 )
             )
-            val verifier = DevelopmentAuthTokenVerifier(
-                mapOf(
-                    "owner-token" to AuthenticatedUser(
-                        id = authenticatedUserId,
-                        email = "owner@example.test",
-                        name = "Owner"
-                    ),
-                    "outsider-token" to AuthenticatedUser(
-                        id = Uuid.generateV7(),
-                        email = "outsider@example.test",
-                        name = "Outsider"
-                    )
+            application {
+                module(
+                    repositoryProvider = provider
                 )
-            )
-            application { module(
-                repositoryProvider = provider,
-                authTokenVerifier = verifier
-            ) }
+            }
             val registration = client.post("/api/v1/me/profile") {
-                header(HttpHeaders.Authorization, "Bearer owner-token")
+                header(HttpHeaders.Authorization, "Bearer $ownerToken")
                 header(HttpHeaders.ContentType, ContentType.Application.Json.toString())
                 setBody("""{"username":"http-owner","displayName":"Owner"}""")
             }
             assertEquals(HttpStatusCode.Created, registration.status)
             val created = client.post("/api/v1/projects") {
-                header(HttpHeaders.Authorization, "Bearer owner-token")
+                header(HttpHeaders.Authorization, "Bearer $ownerToken")
                 header(HttpHeaders.ContentType, ContentType.Application.Json.toString())
                 setBody("""{"name":"Postgres HTTP","expenseCategories":["Tools"]}""")
             }
@@ -284,13 +281,13 @@ class PostgresProjectRepositoryTest {
             val project = json.decodeFromString<Project>(created.bodyAsText())
             assertUuidV7(project.id)
             val expense = client.post("/api/v1/projects/${project.id}/expenses") {
-                header(HttpHeaders.Authorization, "Bearer owner-token")
+                header(HttpHeaders.Authorization, "Bearer $ownerToken")
                 header(HttpHeaders.ContentType, ContentType.Application.Json.toString())
                 setBody("""{"title":"Hammer","category":"MISCELLANEOUS","categoryName":"Tools","totalAmount":100.0,"transactionDate":"2026-01-15","payingPartnerId":"$authenticatedUserId"}""")
             }
             assertEquals(HttpStatusCode.Created, expense.status)
             val denied = client.get("/api/v1/projects/${project.id}/expenses") {
-                header(HttpHeaders.Authorization, "Bearer outsider-token")
+                header(HttpHeaders.Authorization, "Bearer $outsiderToken")
             }
             assertEquals(HttpStatusCode.NotFound, denied.status)
             val loaded = PostgresProjectRepository(connectR2dbc()).getExpenses(

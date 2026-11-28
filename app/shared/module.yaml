@@ -33,6 +33,7 @@ test-dependencies:
 
 dependencies@android:
   - $libs.androidx.activity.compose
+  - $libs.appauth.android
   - $compose.uiTooling
   - $libs.androidx.sqlite.bundled
   - $ktor.client.cio

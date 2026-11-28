@@ -19,6 +19,7 @@ room3 = "3.1.0-alpha04"
 sqlite = "2.8.0-alpha04"
 datastore = "1.3.0"
 material3-window-size-class = "1.12.0-alpha03"
+appauth = "0.11.1"
 
 [libraries]
 logback-classic = { module = "ch.qos.logback:logback-classic", version.ref = "logback" }
@@ -51,3 +52,4 @@ androidx-datastore-core = { module = "androidx.datastore:datastore-core", versio
 androidx-datastore-preferences-core = { module = "androidx.datastore:datastore-preferences-core", version.ref = "datastore" }
 androidx-datastore-core-okio = { module = "androidx.datastore:datastore-core-okio", version.ref = "datastore" }
 jetbrains-material3-window-size-class = { module = "org.jetbrains.compose.material3:material3-window-size-class", version.ref = "material3-window-size-class" }
+appauth-android = { module = "net.openid:appauth", version.ref = "appauth" }

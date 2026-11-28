@@ -2,14 +2,9 @@ package co.ke.xently.expense.tracker.server
 
 import ch.qos.logback.classic.Level
 import ch.qos.logback.classic.LoggerContext
-import co.ke.xently.expense.tracker.server.auth.AuthTokenVerifier
-import co.ke.xently.expense.tracker.server.auth.DevelopmentAuthTokenVerifier
-import co.ke.xently.expense.tracker.server.auth.FirebaseAuthTokenVerifier
 import co.ke.xently.expense.tracker.server.notification.BackgroundScheduler
 import co.ke.xently.expense.tracker.server.notification.FcmPushNotificationService
 import co.ke.xently.expense.tracker.server.notification.OverdueNotificationManager
-import co.ke.xently.expense.tracker.server.repository.DEMO_ACCESS_TOKEN
-import co.ke.xently.expense.tracker.server.repository.DEMO_USER
 import co.ke.xently.expense.tracker.server.repository.InMemoryRepositoryProvider
 import co.ke.xently.expense.tracker.server.repository.PostgresConnectionSettings
 import co.ke.xently.expense.tracker.server.repository.PostgresRepositoryProvider
@@ -28,6 +23,7 @@ import io.ktor.server.application.Application
 import io.ktor.server.application.ApplicationStopped
 import io.ktor.server.application.install
 import io.ktor.server.application.log
+import io.ktor.server.auth.authenticateWith
 import io.ktor.server.auth.oidc.Oidc
 import io.ktor.server.auth.oidc.OidcSigningKeyUnavailableException
 import io.ktor.server.config.ApplicationConfig
@@ -81,32 +77,29 @@ internal fun normalizeEngineArgs(
 
 suspend fun Application.mainModule() {
     val config = environment.config
-    val (repositoryProvider, authTokenVerifier) = createDependencies(config = config)
+    val repositoryProvider = createDependencies(config = config)
     val enableLegacyFinanceRoutes = config.booleanOrDefault("app.enableLegacyFinanceRoutes", false)
     module(
         enableLegacyFinanceRoutes = enableLegacyFinanceRoutes,
         repositoryProvider = repositoryProvider,
-        authTokenVerifier = authTokenVerifier,
     )
 }
 
-private suspend fun createDependencies(config: ApplicationConfig): Pair<RepositoryProvider, AuthTokenVerifier> {
+private suspend fun createDependencies(config: ApplicationConfig): RepositoryProvider {
     val repositoryType = config.stringOrDefault("app.projectRepository", "postgres").lowercase()
     val demoMode = demoAuthenticationEnabled(
         repositoryType,
         config.booleanOrDefault("app.demoMode", false)
     )
-    val output = when (repositoryType) {
+    return when (repositoryType) {
         "inmemory" -> {
             val provider = InMemoryRepositoryProvider()
-            val verifier = if (demoMode) {
+            if (demoMode) {
                 seedDemoWorkspace(repository = provider.projectRepository)
-                DevelopmentAuthTokenVerifier(usersByToken = mapOf(DEMO_ACCESS_TOKEN to DEMO_USER))
             } else {
                 FirebaseAdmin.init(config.stringOrDefault("app.firebaseProjectId", ""))
-                FirebaseAuthTokenVerifier()
             }
-            provider to verifier
+            provider
         }
 
         "postgres" -> {
@@ -122,12 +115,11 @@ private suspend fun createDependencies(config: ApplicationConfig): Pair<Reposito
                 ),
                 migrateOnStartup = config.booleanOrDefault("app.database.migrateOnStartup", false)
             )
-            PostgresRepositoryProvider.connect(settings) to FirebaseAuthTokenVerifier()
+            PostgresRepositoryProvider.connect(settings)
         }
 
         else -> error("app.projectRepository must be either 'inmemory' or 'postgres'")
     }
-    return output
 }
 
 internal fun demoAuthenticationEnabled(repositoryType: String, demoMode: Boolean): Boolean {
@@ -166,7 +158,6 @@ data class ServerRootResponse(
 suspend fun Application.module(
     enableLegacyFinanceRoutes: Boolean = false,
     repositoryProvider: RepositoryProvider = InMemoryRepositoryProvider(),
-    authTokenVerifier: AuthTokenVerifier = FirebaseAuthTokenVerifier(),
 ) {
     if (repositoryProvider is AutoCloseable) {
         monitor.subscribe(ApplicationStopped) { repositoryProvider.close() }
@@ -188,7 +179,7 @@ suspend fun Application.module(
     val oauth2 = oidc.identityProvider("oauth2") {
         issuer = "https://oauth2.xently.co.ke/realms/xently"
         bearer {
-            audience = setOf("*")
+            audience = setOf("expense-tracker-api")
         }
     }
     install(ContentNegotiation) {
@@ -248,7 +239,7 @@ suspend fun Application.module(
         get("/") {
             call.respond(
                 ServerRootResponse(
-                    service = "Sugarcane Season Expense Tracker Server",
+                    service = "Expense Tracker Server",
                     version = "1.0.0"
                 )
             )
@@ -260,10 +251,9 @@ suspend fun Application.module(
             overdueNotificationManager = overdueNotificationManager,
             enableLegacyFinanceRoutes = enableLegacyFinanceRoutes
         )
-        projectRoutes(
-            projectRepository = repositoryProvider.projectRepository,
-            authTokenVerifier = authTokenVerifier,
-        )
+        authenticateWith(oauth2.jwtBearer) {
+            projectRoutes(projectRepository = repositoryProvider.projectRepository)
+        }
     }
 }
 

@@ -59,12 +59,15 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.savedstate.serialization.SavedStateConfiguration
+import co.ke.xently.expense.tracker.auth.OAuthClient
+import co.ke.xently.expense.tracker.auth.createOAuthClient
 import co.ke.xently.expense.tracker.data.KtorProjectApi
 import co.ke.xently.expense.tracker.data.ProjectApi
 import co.ke.xently.expense.tracker.data.ThemePreferenceStore
 import co.ke.xently.expense.tracker.data.WorkspaceCache
 import co.ke.xently.expense.tracker.data.createThemePreferenceStore
 import co.ke.xently.expense.tracker.data.createWorkspaceCache
+import co.ke.xently.expense.tracker.data.defaultDemoServiceUrl
 import co.ke.xently.expense.tracker.model.ComplianceStatus
 import co.ke.xently.expense.tracker.model.ExpenseCategory
 import co.ke.xently.expense.tracker.model.ProjectInvitation
@@ -189,7 +192,8 @@ private object WorkspaceDi : KoinComponent {
                 single<ProjectApi> { KtorProjectApi() }
                 single<WorkspaceCache> { createWorkspaceCache() }
                 single<ThemePreferenceStore> { createThemePreferenceStore() }
-                factory { ProjectWorkspaceViewModel(get(), get(), get()) }
+                single<OAuthClient> { createOAuthClient() }
+                factory { ProjectWorkspaceViewModel(get(), get(), get(), get()) }
             })
         }.koin
     }
@@ -216,6 +220,9 @@ fun App() {
     val workspace: ProjectWorkspaceViewModel = viewModel(
         factory = remember { WorkspaceDi.viewModelFactory() }
     )
+    LaunchedEffect(workspace) {
+        workspace.onEvent(ProjectWorkspaceEvent.RestoreOAuthSession(defaultDemoServiceUrl()))
+    }
     val state by workspace.state.collectAsState()
     ProjectAppContent(state, workspace::onEvent)
 }
