@@ -6,10 +6,12 @@ import co.ke.xently.expense.tracker.auth.OAuthClient
 import co.ke.xently.expense.tracker.calculator.LedgerCalculator
 import co.ke.xently.expense.tracker.calculator.RevenueSplitCalculator
 import co.ke.xently.expense.tracker.data.ApiException
+import co.ke.xently.expense.tracker.data.AuthTokenStore
 import co.ke.xently.expense.tracker.data.CachedProjectMember
 import co.ke.xently.expense.tracker.data.CachedProjectSnapshot
 import co.ke.xently.expense.tracker.data.CreateExpensePayload
 import co.ke.xently.expense.tracker.data.CreateTranchePayload
+import co.ke.xently.expense.tracker.data.InMemoryAuthTokenStore
 import co.ke.xently.expense.tracker.data.InMemoryWorkspaceCache
 import co.ke.xently.expense.tracker.data.ProjectApi
 import co.ke.xently.expense.tracker.data.RevenueSplitPayload
@@ -75,6 +77,7 @@ enum class WorkspaceMessage {
 
 sealed interface WorkspaceIssue {
     data object CredentialsRequired : WorkspaceIssue
+    data class SignInFailed(val reason: String?) : WorkspaceIssue
     data object ProjectRequired : WorkspaceIssue
     data object ProfileRequired : WorkspaceIssue
     data object PayoutValuesRequired : WorkspaceIssue
@@ -180,7 +183,8 @@ class ProjectWorkspaceViewModel(
     private val api: ProjectApi,
     private val cache: WorkspaceCache = InMemoryWorkspaceCache(),
     private val themePreferenceStore: ThemePreferenceStore? = null,
-    private val oauthClient: OAuthClient? = null
+    private val oauthClient: OAuthClient? = null,
+    private val tokenStore: AuthTokenStore = InMemoryAuthTokenStore()
 ) : ViewModel() {
     private val _state = MutableStateFlow(ProjectWorkspaceState())
     val state: StateFlow<ProjectWorkspaceState> = _state.asStateFlow()
@@ -270,7 +274,11 @@ class ProjectWorkspaceViewModel(
             }
 
             ProjectWorkspaceEvent.Disconnect -> {
-                viewModelScope.launch { oauthClient?.signOut() }
+                viewModelScope.launch {
+                    tokenStore.clear()
+                    api.clearAuthCache()
+                    oauthClient?.signOut()
+                }
                 _state.value =
                     ProjectWorkspaceState(themePreference = _state.value.themePreference)
             }
@@ -282,12 +290,22 @@ class ProjectWorkspaceViewModel(
             _state.update { it.copy(error = WorkspaceIssue.CredentialsRequired) }
             return
         }
+        val base = apiBaseUrl.trim().trimEnd('/')
+        if (base.isBlank()) {
+            _state.update { it.copy(error = WorkspaceIssue.CredentialsRequired) }
+            return
+        }
         launchRequest {
-            val token = client.signIn().getOrElse {
+            val token = client.signIn().getOrElse { error ->
+                _state.update { it.copy(error = WorkspaceIssue.SignInFailed(error.message)) }
+                return@launchRequest
+            }
+            val normalizedToken = token.trim()
+            if (normalizedToken.isBlank()) {
                 _state.update { it.copy(error = WorkspaceIssue.CredentialsRequired) }
                 return@launchRequest
             }
-            connect(apiBaseUrl = apiBaseUrl, accessToken = token)
+            connectInternal(base = base, token = normalizedToken)
         }
     }
 
@@ -306,18 +324,24 @@ class ProjectWorkspaceViewModel(
             _state.update { it.copy(error = WorkspaceIssue.CredentialsRequired) }
             return
         }
-        _state.update { it.copy(apiBaseUrl = base, accessToken = token, error = null) }
         launchRequest {
-            try {
-                val profile = api.getProfile(base, token)
-                _state.update { it.copy(profile = profile) }
-                loadWorkspace()
-            } catch (failure: ApiException) {
-                if (failure.statusCode == 404) {
-                    _state.update { it.copy(phase = WorkspacePhase.REGISTRATION) }
-                } else {
-                    throw failure
-                }
+            connectInternal(base = base, token = token)
+        }
+    }
+
+    private suspend fun connectInternal(base: String, token: String) {
+        _state.update { it.copy(apiBaseUrl = base, accessToken = token, error = null) }
+        tokenStore.save(token)
+        api.clearAuthCache()
+        try {
+            val profile = api.getProfile(base)
+            _state.update { it.copy(profile = profile) }
+            loadWorkspace()
+        } catch (failure: ApiException) {
+            if (failure.statusCode == 404) {
+                _state.update { it.copy(phase = WorkspacePhase.REGISTRATION) }
+            } else {
+                throw failure
             }
         }
     }
@@ -326,7 +350,6 @@ class ProjectWorkspaceViewModel(
         val current = _state.value
         val profile = api.register(
             current.apiBaseUrl,
-            current.accessToken,
             username.trim(),
             displayName.trim()
         )
@@ -336,8 +359,8 @@ class ProjectWorkspaceViewModel(
 
     private suspend fun loadWorkspace(preferredProjectId: Uuid? = _state.value.selectedProjectId) {
         val current = _state.value
-        val projects = api.getProjects(current.apiBaseUrl, current.accessToken).projects
-        val invitations = api.getInvitations(current.apiBaseUrl, current.accessToken)
+        val projects = api.getProjects(current.apiBaseUrl).projects
+        val invitations = api.getInvitations(current.apiBaseUrl)
         val automaticProjectId = projects.singleOrNull()?.id
         val selectedId =
             automaticProjectId ?: preferredProjectId?.takeIf { id -> projects.any { it.id == id } }
@@ -360,7 +383,6 @@ class ProjectWorkspaceViewModel(
             val current = _state.value
             val project = api.createProject(
                 current.apiBaseUrl,
-                current.accessToken,
                 name.trim(),
                 description.trim(),
                 expenseCategories.map(String::trim)
@@ -405,17 +427,14 @@ class ProjectWorkspaceViewModel(
         }
         val members = api.getMembers(
             baseUrl = current.apiBaseUrl,
-            token = current.accessToken,
             projectId = projectId
         )
         val expenses = api.getExpenses(
             baseUrl = current.apiBaseUrl,
-            token = current.accessToken,
             projectId = projectId
         )
         val tranches = api.getTranches(
             baseUrl = current.apiBaseUrl,
-            token = current.accessToken,
             projectId = projectId
         )
         _state.update {
@@ -439,7 +458,6 @@ class ProjectWorkspaceViewModel(
             val projectId = current.selectedProjectId ?: return@launchRequest
             api.invite(
                 baseUrl = current.apiBaseUrl,
-                token = current.accessToken,
                 projectId = projectId,
                 username = username.trim(),
             )
@@ -451,7 +469,6 @@ class ProjectWorkspaceViewModel(
         val current = _state.value
         api.respondToInvitation(
             baseUrl = current.apiBaseUrl,
-            token = current.accessToken,
             invitationId = invitationId,
             accept = accept,
         )
@@ -468,7 +485,6 @@ class ProjectWorkspaceViewModel(
             val projectId = current.selectedProjectId ?: return@launchRequest
             val saved = api.createExpense(
                 baseUrl = current.apiBaseUrl,
-                token = current.accessToken,
                 projectId = projectId,
                 payload = CreateExpensePayload(
                     title = event.title.trim(),
@@ -500,7 +516,6 @@ class ProjectWorkspaceViewModel(
             val projectId = current.selectedProjectId ?: return@launchRequest
             api.deleteExpense(
                 baseUrl = current.apiBaseUrl,
-                token = current.accessToken,
                 projectId = projectId,
                 expenseId = expenseId,
             )
@@ -524,7 +539,6 @@ class ProjectWorkspaceViewModel(
             val userId = current.profile?.id ?: return@launchRequest
             val saved = api.createTranche(
                 baseUrl = current.apiBaseUrl,
-                token = current.accessToken,
                 projectId = projectId,
                 payload = CreateTranchePayload(
                     partnerId = userId,
@@ -589,7 +603,6 @@ class ProjectWorkspaceViewModel(
         launchRequest {
             val calculation = api.calculateRevenueSplit(
                 baseUrl = current.apiBaseUrl,
-                token = current.accessToken,
                 projectId = projectId,
                 payload = RevenueSplitPayload(
                     grossFactoryPayout = grossPayout,
@@ -615,8 +628,21 @@ class ProjectWorkspaceViewModel(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Throwable) {
-                val issue = WorkspaceIssue.RequestFailed((failure as? ApiException)?.statusCode)
-                _state.update { it.copy(error = issue) }
+                if (failure is ApiException && failure.statusCode == 401) {
+                    tokenStore.clear()
+                    api.clearAuthCache()
+                    _state.update {
+                        ProjectWorkspaceState(
+                            phase = WorkspacePhase.CREDENTIALS,
+                            apiBaseUrl = it.apiBaseUrl,
+                            themePreference = it.themePreference,
+                            error = WorkspaceIssue.CredentialsRequired
+                        )
+                    }
+                } else {
+                    val issue = WorkspaceIssue.RequestFailed((failure as? ApiException)?.statusCode)
+                    _state.update { it.copy(error = issue) }
+                }
             } finally {
                 _state.update {
                     it.copy(

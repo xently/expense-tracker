@@ -34,14 +34,14 @@ final class SwiftAppAuthProvider: NSObject, IosOAuthProvider {
         return false
     }
 
-    func restoreSession(callback: @escaping (String?, String?) -> Void) {
+    func restoreSession(callback: @escaping (String?, String?, String?) -> Void) {
         guard let state = authState, state.isAuthorized else {
-            callback(nil, nil)
+            callback(nil, nil, nil)
             return
         }
         state.performAction { [weak self] accessToken, _, error in
             self?.saveAuthState(state)
-            callback(accessToken, error?.localizedDescription)
+            callback(accessToken, state.lastTokenResponse?.refreshToken, error?.localizedDescription)
         }
     }
 
@@ -50,16 +50,16 @@ final class SwiftAppAuthProvider: NSObject, IosOAuthProvider {
         clientId: String,
         redirectUri: String,
         scopes: [String],
-        callback: @escaping (String?, String?) -> Void
+        callback: @escaping (String?, String?, String?) -> Void
     ) {
         guard let issuerURL = URL(string: issuer),
               let redirectURL = URL(string: redirectUri) else {
-            callback(nil, "Invalid OAuth2 issuer or redirect URI")
+            callback(nil, nil, "Invalid OAuth2 issuer or redirect URI")
             return
         }
         OIDAuthorizationService.discoverConfiguration(forIssuer: issuerURL) { [weak self] configuration, error in
             guard let self, let configuration else {
-                callback(nil, error?.localizedDescription ?? "Failed to discover OIDC configuration")
+                callback(nil, nil, error?.localizedDescription ?? "Failed to discover OIDC configuration")
                 return
             }
             let request = OIDAuthorizationRequest(
@@ -76,7 +76,7 @@ final class SwiftAppAuthProvider: NSObject, IosOAuthProvider {
                     .compactMap({ $0 as? UIWindowScene })
                     .flatMap({ $0.windows })
                     .first(where: { $0.isKeyWindow })?.rootViewController else {
-                    callback(nil, "No root view controller available")
+                    callback(nil, nil, "No root view controller available")
                     return
                 }
                 self.currentAuthorizationFlow = OIDAuthState.authState(
@@ -86,23 +86,28 @@ final class SwiftAppAuthProvider: NSObject, IosOAuthProvider {
                     self.currentAuthorizationFlow = nil
                     if let authState {
                         self.saveAuthState(authState)
-                        callback(authState.lastTokenResponse?.accessToken, nil)
+                        callback(
+                            authState.lastTokenResponse?.accessToken,
+                            authState.lastTokenResponse?.refreshToken,
+                            nil
+                        )
                     } else {
-                        callback(nil, authError?.localizedDescription ?? "Authorization failed")
+                        callback(nil, nil, authError?.localizedDescription ?? "Authorization failed")
                     }
                 }
             }
         }
     }
 
-    func getFreshAccessToken(callback: @escaping (String?, String?) -> Void) {
+    func getFreshAccessToken(callback: @escaping (String?, String?, String?) -> Void) {
         guard let state = authState, state.isAuthorized else {
-            callback(nil, nil)
+            callback(nil, nil, nil)
             return
         }
+        state.setNeedsTokenRefresh()
         state.performAction { [weak self] accessToken, _, error in
             self?.saveAuthState(state)
-            callback(accessToken, error?.localizedDescription)
+            callback(accessToken, state.lastTokenResponse?.refreshToken, error?.localizedDescription)
         }
     }
 

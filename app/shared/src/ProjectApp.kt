@@ -52,22 +52,12 @@ import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.tooling.preview.PreviewScreenSizes
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.savedstate.serialization.SavedStateConfiguration
-import co.ke.xently.expense.tracker.auth.OAuthClient
-import co.ke.xently.expense.tracker.auth.createOAuthClient
-import co.ke.xently.expense.tracker.data.KtorProjectApi
-import co.ke.xently.expense.tracker.data.ProjectApi
-import co.ke.xently.expense.tracker.data.ThemePreferenceStore
-import co.ke.xently.expense.tracker.data.WorkspaceCache
-import co.ke.xently.expense.tracker.data.createThemePreferenceStore
-import co.ke.xently.expense.tracker.data.createWorkspaceCache
 import co.ke.xently.expense.tracker.data.defaultDemoServiceUrl
+import co.ke.xently.expense.tracker.di.WorkspaceDi
 import co.ke.xently.expense.tracker.model.ComplianceStatus
 import co.ke.xently.expense.tracker.model.ExpenseCategory
 import co.ke.xently.expense.tracker.model.ProjectInvitation
@@ -124,11 +114,6 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.modules.SerializersModule
 import kotlinx.serialization.modules.polymorphic
 import org.jetbrains.compose.resources.stringResource
-import org.koin.core.component.KoinComponent
-import org.koin.core.component.get
-import org.koin.core.context.startKoin
-import org.koin.dsl.module
-import kotlin.reflect.KClass
 import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
@@ -181,36 +166,6 @@ private val workspaceNavigationConfiguration = SavedStateConfiguration {
                 WorkspaceDestination.Invitations::class,
                 WorkspaceDestination.Invitations.serializer()
             )
-        }
-    }
-}
-
-private object WorkspaceDi : KoinComponent {
-    private val application by lazy {
-        startKoin {
-            modules(module {
-                single<ProjectApi> { KtorProjectApi() }
-                single<WorkspaceCache> { createWorkspaceCache() }
-                single<ThemePreferenceStore> { createThemePreferenceStore() }
-                single<OAuthClient> { createOAuthClient() }
-                factory { ProjectWorkspaceViewModel(get(), get(), get(), get()) }
-            })
-        }.koin
-    }
-
-    fun viewModelFactory(): ViewModelProvider.Factory {
-        application
-        return object : ViewModelProvider.Factory {
-            override fun <T : ViewModel> create(
-                modelClass: KClass<T>,
-                extras: CreationExtras
-            ): T {
-                require(modelClass == ProjectWorkspaceViewModel::class) {
-                    "Unsupported ViewModel type: ${modelClass.simpleName}"
-                }
-                @Suppress("UNCHECKED_CAST")
-                return get<ProjectWorkspaceViewModel>() as T
-            }
         }
     }
 }

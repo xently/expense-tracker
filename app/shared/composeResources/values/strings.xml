@@ -96,7 +96,9 @@
     <string name="loading">Loading…</string>
     <string name="request_failed">Request failed: %1$s</string>
     <string name="request_unavailable">The service could not complete the request.</string>
-    <string name="credentials_required">Demo connection details are unavailable.</string>
+    <string name="credentials_required">Authentication required. Please sign in to continue.</string>
+    <string name="sign_in_failed">Sign-in failed: %1$s</string>
+    <string name="sign_in_failed_generic">Sign-in could not be completed. Please try again.</string>
     <string name="payout_values_required">Enter finite, non-negative payout and harvest expense values.</string>
     <string name="status_paid">Paid in full</string>
     <string name="status_partial">Partial</string>
