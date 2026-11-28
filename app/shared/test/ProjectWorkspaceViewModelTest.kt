@@ -8,10 +8,12 @@ import co.ke.xently.expense.tracker.data.CachedProjectMember
 import co.ke.xently.expense.tracker.data.CachedProjectSnapshot
 import co.ke.xently.expense.tracker.data.CreateExpensePayload
 import co.ke.xently.expense.tracker.data.CreateTranchePayload
+import co.ke.xently.expense.tracker.data.InMemoryAuthTokenStore
 import co.ke.xently.expense.tracker.data.InMemoryWorkspaceCache
 import co.ke.xently.expense.tracker.data.ProjectApi
 import co.ke.xently.expense.tracker.data.ProjectMemberResponse
 import co.ke.xently.expense.tracker.data.RevenueSplitPayload
+import co.ke.xently.expense.tracker.data.StoredAuthTokens
 import co.ke.xently.expense.tracker.data.WorkspaceCache
 import co.ke.xently.expense.tracker.model.Expense
 import co.ke.xently.expense.tracker.model.ExpenseCategory
@@ -103,7 +105,28 @@ class ProjectWorkspaceViewModelTest {
         val failingViewModel = ProjectWorkspaceViewModel(api, oauthClient = failingClient)
         failingViewModel.onEvent(ProjectWorkspaceEvent.SignInWithOAuth(SERVICE_URL))
         assertEquals(WorkspacePhase.CREDENTIALS, failingViewModel.state.value.phase)
-        assertEquals(WorkspaceIssue.CredentialsRequired, failingViewModel.state.value.error)
+        assertEquals(WorkspaceIssue.SignInFailed("Cancelled"), failingViewModel.state.value.error)
+    }
+
+    @Test
+    fun unauthorizedRequestClearsStoredTokensAndPromptsUserToLogIn() {
+        val projectId = Uuid.generateV7()
+        val api = FakeProjectApi().apply { projects += project(projectId) }
+        val tokenStore = InMemoryAuthTokenStore(
+            StoredAuthTokens(accessToken = TOKEN, refreshToken = "refresh-token")
+        )
+        val viewModel = ProjectWorkspaceViewModel(api, tokenStore = tokenStore)
+        viewModel.onEvent(ProjectWorkspaceEvent.Connect(SERVICE_URL, TOKEN))
+        assertEquals(WorkspacePhase.PROJECT, viewModel.state.value.phase)
+
+        api.failWithUnauthorized = true
+        viewModel.onEvent(ProjectWorkspaceEvent.Refresh)
+
+        assertEquals(WorkspacePhase.CREDENTIALS, viewModel.state.value.phase)
+        assertEquals("", viewModel.state.value.accessToken)
+        assertNull(viewModel.state.value.profile)
+        assertNull(viewModel.state.value.selectedProjectId)
+        assertEquals(WorkspaceIssue.CredentialsRequired, viewModel.state.value.error)
     }
 
     @Test
@@ -581,6 +604,7 @@ class ProjectWorkspaceViewModelTest {
         val failMemberProjects = mutableSetOf<Uuid>()
         var failExpenseCreation = false
         var failMemberLoad = false
+        var failWithUnauthorized = false
         var profileNotFound = false
         var lastExpenseProjectId: Uuid? = null
         var lastExpensePayload: CreateExpensePayload? = null
@@ -594,7 +618,8 @@ class ProjectWorkspaceViewModelTest {
         var getProfileGate: CompletableDeferred<Unit>? = null
         var profileRequestCancelled: Boolean = false
 
-        override suspend fun getProfile(baseUrl: String, token: String): ProjectUser {
+        override suspend fun getProfile(baseUrl: String): ProjectUser {
+            if (failWithUnauthorized) throw ApiException(401, "Unauthorized")
             if (profileNotFound) throw ApiException(404, "Profile not registered")
             try {
                 getProfileGate?.await()
@@ -607,13 +632,13 @@ class ProjectWorkspaceViewModelTest {
 
         override suspend fun register(
             baseUrl: String,
-            token: String,
             username: String,
             displayName: String
         ) =
             USER.copy(username = username, displayName = displayName)
 
-        override suspend fun getProjects(baseUrl: String, token: String): MyProjectsResponse {
+        override suspend fun getProjects(baseUrl: String): MyProjectsResponse {
+            if (failWithUnauthorized) throw ApiException(401, "Unauthorized")
             getProjectsCalls++
             getProjectsGate?.await()
             return MyProjectsResponse(
@@ -622,11 +647,10 @@ class ProjectWorkspaceViewModelTest {
             )
         }
 
-        override suspend fun getInvitations(baseUrl: String, token: String) = invitations.toList()
+        override suspend fun getInvitations(baseUrl: String) = invitations.toList()
 
         override suspend fun createProject(
             baseUrl: String,
-            token: String,
             name: String,
             description: String,
             expenseCategories: List<String>
@@ -642,14 +666,12 @@ class ProjectWorkspaceViewModelTest {
 
         override suspend fun invite(
             baseUrl: String,
-            token: String,
             projectId: Uuid,
             username: String
         ): ProjectInvitation = invitation().also(invitations::add)
 
         override suspend fun respondToInvitation(
             baseUrl: String,
-            token: String,
             invitationId: Uuid,
             accept: Boolean
         ): ProjectInvitation {
@@ -663,7 +685,6 @@ class ProjectWorkspaceViewModelTest {
 
         override suspend fun getMembers(
             baseUrl: String,
-            token: String,
             projectId: Uuid
         ): List<ProjectMemberResponse> {
             loadedProjectIds += projectId
@@ -679,12 +700,11 @@ class ProjectWorkspaceViewModelTest {
             )
         }
 
-        override suspend fun getExpenses(baseUrl: String, token: String, projectId: Uuid) =
+        override suspend fun getExpenses(baseUrl: String, projectId: Uuid) =
             expensesByProject[projectId].orEmpty()
 
         override suspend fun createExpense(
             baseUrl: String,
-            token: String,
             projectId: Uuid,
             payload: CreateExpensePayload
         ): Expense {
@@ -705,7 +725,6 @@ class ProjectWorkspaceViewModelTest {
 
         override suspend fun deleteExpense(
             baseUrl: String,
-            token: String,
             projectId: Uuid,
             expenseId: Uuid
         ) {
@@ -713,12 +732,11 @@ class ProjectWorkspaceViewModelTest {
                 expensesByProject[projectId].orEmpty().filterNot { it.id == expenseId }
         }
 
-        override suspend fun getTranches(baseUrl: String, token: String, projectId: Uuid) =
+        override suspend fun getTranches(baseUrl: String, projectId: Uuid) =
             tranchesByProject[projectId].orEmpty()
 
         override suspend fun createTranche(
             baseUrl: String,
-            token: String,
             projectId: Uuid,
             payload: CreateTranchePayload
         ): TranchePayment {
@@ -737,7 +755,6 @@ class ProjectWorkspaceViewModelTest {
 
         override suspend fun calculateRevenueSplit(
             baseUrl: String,
-            token: String,
             projectId: Uuid,
             payload: RevenueSplitPayload
         ): SeasonRevenueCalculation {

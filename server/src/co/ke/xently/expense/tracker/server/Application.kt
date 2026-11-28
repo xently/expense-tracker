@@ -87,14 +87,10 @@ suspend fun Application.mainModule() {
 
 private suspend fun createDependencies(config: ApplicationConfig): RepositoryProvider {
     val repositoryType = config.stringOrDefault("app.projectRepository", "postgres").lowercase()
-    val demoMode = demoAuthenticationEnabled(
-        repositoryType,
-        config.booleanOrDefault("app.demoMode", false)
-    )
     return when (repositoryType) {
         "inmemory" -> {
             val provider = InMemoryRepositoryProvider()
-            if (demoMode) {
+            if (config.booleanOrDefault("app.demoMode", false)) {
                 seedDemoWorkspace(repository = provider.projectRepository)
             } else {
                 FirebaseAdmin.init(config.stringOrDefault("app.firebaseProjectId", ""))

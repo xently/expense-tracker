@@ -24,6 +24,7 @@ dependencies:
   - $libs.androidx.datastore.core.okio
   - $libs.androidx.datastore.preferences.core
   - $ktor.client.core
+  - $ktor.client.auth
   - $ktor.client.logging
   - $ktor.client.contentNegotiation
   - $ktor.serialization.kotlinx.json
@@ -36,7 +37,7 @@ dependencies@android:
   - $libs.appauth.android
   - $compose.uiTooling
   - $libs.androidx.sqlite.bundled
-  - $ktor.client.cio
+  - $ktor.client.okhttp
 
 dependencies@ios:
   - $libs.androidx.sqlite.bundled
@@ -48,7 +49,7 @@ dependencies@wasmJs:
 settings:
   ktor:
     enabled: true
-    version: 3.6.1
+    version: 3.6.2
   kotlin:
     serialization:
       enabled: true

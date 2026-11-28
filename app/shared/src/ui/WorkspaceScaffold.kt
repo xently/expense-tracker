@@ -78,6 +78,8 @@ import co.ke.xently.expense.tracker.resources.project_required
 import co.ke.xently.expense.tracker.resources.request_failed
 import co.ke.xently.expense.tracker.resources.request_unavailable
 import co.ke.xently.expense.tracker.resources.revenue_split
+import co.ke.xently.expense.tracker.resources.sign_in_failed
+import co.ke.xently.expense.tracker.resources.sign_in_failed_generic
 import co.ke.xently.expense.tracker.resources.sign_out
 import co.ke.xently.expense.tracker.resources.theme_dark
 import co.ke.xently.expense.tracker.resources.theme_light
@@ -583,6 +585,9 @@ private fun themeLabel(theme: ThemePreference): String = stringResource(
 @Composable
 private fun issueLabel(issue: WorkspaceIssue): String = when (issue) {
     WorkspaceIssue.CredentialsRequired -> stringResource(Res.string.credentials_required)
+    is WorkspaceIssue.SignInFailed -> issue.reason?.takeIf { it.isNotBlank() }?.let {
+        stringResource(Res.string.sign_in_failed, it)
+    } ?: stringResource(Res.string.sign_in_failed_generic)
     WorkspaceIssue.ProjectRequired -> stringResource(Res.string.project_required)
     WorkspaceIssue.ProfileRequired -> stringResource(Res.string.profile_required)
     WorkspaceIssue.PayoutValuesRequired -> stringResource(Res.string.payout_values_required)

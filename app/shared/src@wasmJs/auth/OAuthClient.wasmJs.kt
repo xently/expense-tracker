@@ -1,13 +1,12 @@
 package co.ke.xently.expense.tracker.auth
 
+import co.ke.xently.expense.tracker.data.AuthTokenStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 
-private const val TOKEN_STORAGE_KEY = "xently_appauth_access_token"
-private const val REFRESH_STORAGE_KEY = "xently_appauth_refresh_token"
 private const val ISSUER_STORAGE_KEY = "xently_appauth_issuer"
 private const val CLIENT_ID_STORAGE_KEY = "xently_appauth_client_id"
 
@@ -153,10 +152,14 @@ private external fun jsRefreshAppAuthToken(
     onResult: (accessToken: String?, refreshToken: String?, error: String?) -> Unit
 )
 
-actual fun createOAuthClient(config: OAuthConfig): OAuthClient = WebAppAuthClient(config)
+actual fun createOAuthClient(
+    config: OAuthConfig,
+    tokenStore: AuthTokenStore
+): OAuthClient = WebAppAuthClient(config, tokenStore)
 
 private class WebAppAuthClient(
-    private val config: OAuthConfig
+    private val config: OAuthConfig,
+    private val tokenStore: AuthTokenStore
 ) : OAuthClient {
     private val _sessionState = MutableStateFlow<OAuthSessionState>(OAuthSessionState.SignedOut)
     override val sessionState: StateFlow<OAuthSessionState> = _sessionState.asStateFlow()
@@ -167,20 +170,18 @@ private class WebAppAuthClient(
             val clientId = getLocalStorageItem(CLIENT_ID_STORAGE_KEY) ?: config.clientId
             val completed = suspendCancellableCoroutine { cont ->
                 jsCompleteAppAuthRedirect(issuer, clientId, currentRedirectUri()) { access, refresh, _ ->
-                    if (!access.isNullOrBlank()) {
-                        setLocalStorageItem(TOKEN_STORAGE_KEY, access)
-                        if (!refresh.isNullOrBlank()) setLocalStorageItem(REFRESH_STORAGE_KEY, refresh)
-                    }
-                    cont.resume(access?.takeIf { it.isNotBlank() })
+                    cont.resume(access?.takeIf { it.isNotBlank() } to refresh?.takeIf { it.isNotBlank() })
                 }
             }
-            if (completed != null) {
-                _sessionState.value = OAuthSessionState.SignedIn(completed)
-                return completed
+            val accessToken = completed.first
+            if (accessToken != null) {
+                tokenStore.save(accessToken, completed.second)
+                _sessionState.value = OAuthSessionState.SignedIn(accessToken)
+                return accessToken
             }
         }
 
-        val existing = getLocalStorageItem(TOKEN_STORAGE_KEY)?.takeIf { it.isNotBlank() }
+        val existing = tokenStore.read()?.accessToken?.takeIf { it.isNotBlank() }
         _sessionState.value = if (existing != null) {
             OAuthSessionState.SignedIn(existing)
         } else {
@@ -208,30 +209,35 @@ private class WebAppAuthClient(
     }
 
     override suspend fun getFreshAccessToken(): String? {
-        val refreshToken = getLocalStorageItem(REFRESH_STORAGE_KEY)?.takeIf { it.isNotBlank() }
-            ?: return getLocalStorageItem(TOKEN_STORAGE_KEY)?.takeIf { it.isNotBlank() }
-        return suspendCancellableCoroutine { cont ->
+        val refreshToken = tokenStore.read()?.refreshToken?.takeIf { it.isNotBlank() }
+            ?: run {
+                tokenStore.clear()
+                _sessionState.value = OAuthSessionState.SignedOut
+                return null
+            }
+        val refreshed = suspendCancellableCoroutine { cont ->
             jsRefreshAppAuthToken(
                 issuer = config.issuer,
                 clientId = config.clientId,
                 redirectUri = currentRedirectUri(),
                 refreshToken = refreshToken
             ) { access, newRefresh, _ ->
-                if (!access.isNullOrBlank()) {
-                    setLocalStorageItem(TOKEN_STORAGE_KEY, access)
-                    if (!newRefresh.isNullOrBlank()) {
-                        setLocalStorageItem(REFRESH_STORAGE_KEY, newRefresh)
-                    }
-                    _sessionState.value = OAuthSessionState.SignedIn(access)
-                }
-                cont.resume(access?.takeIf { it.isNotBlank() })
+                cont.resume(access?.takeIf { it.isNotBlank() } to newRefresh?.takeIf { it.isNotBlank() })
             }
         }
+        val access = refreshed.first
+        if (access != null) {
+            tokenStore.save(access, refreshed.second)
+            _sessionState.value = OAuthSessionState.SignedIn(access)
+        } else {
+            tokenStore.clear()
+            _sessionState.value = OAuthSessionState.SignedOut
+        }
+        return access
     }
 
     override suspend fun signOut() {
-        removeLocalStorageItem(TOKEN_STORAGE_KEY)
-        removeLocalStorageItem(REFRESH_STORAGE_KEY)
+        tokenStore.clear()
         removeLocalStorageItem(ISSUER_STORAGE_KEY)
         removeLocalStorageItem(CLIENT_ID_STORAGE_KEY)
         _sessionState.value = OAuthSessionState.SignedOut

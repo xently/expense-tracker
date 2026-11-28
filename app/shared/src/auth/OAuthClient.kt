@@ -1,11 +1,13 @@
 package co.ke.xently.expense.tracker.auth
 
+import co.ke.xently.expense.tracker.data.AuthTokenStore
+import co.ke.xently.expense.tracker.data.createAuthTokenStore
 import kotlinx.coroutines.flow.StateFlow
 
 data class OAuthConfig(
     val issuer: String = "https://oauth2.xently.co.ke/realms/xently",
     val clientId: String = "expense-tracker",
-    val scopes: List<String> = listOf("openid", "email", "profile", "offline_access")
+    val scopes: List<String> = listOf("openid", "email", "profile")
 )
 
 sealed interface OAuthSessionState {
@@ -23,4 +25,7 @@ interface OAuthClient {
     suspend fun signOut()
 }
 
-expect fun createOAuthClient(config: OAuthConfig = OAuthConfig()): OAuthClient
+expect fun createOAuthClient(
+    config: OAuthConfig = OAuthConfig(),
+    tokenStore: AuthTokenStore = createAuthTokenStore(),
+): OAuthClient

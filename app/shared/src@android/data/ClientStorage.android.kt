@@ -46,3 +46,9 @@ actual fun createWorkspaceCache(): WorkspaceCache =
 
 actual fun createThemePreferenceStore(): ThemePreferenceStore =
     ThemePreferenceStore(requireNotNull(preferences) { "Client storage was not initialized" })
+
+actual fun createAuthTokenStore(): AuthTokenStore =
+    DataStoreAuthTokenStore(requireNotNull(preferences) { "Client storage was not initialized" })
+
+internal fun requireAndroidPreferences(): DataStore<Preferences> =
+    requireNotNull(preferences) { "Client storage was not initialized" }

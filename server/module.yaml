@@ -36,7 +36,7 @@ dependencies:
 settings:
   ktor:
     enabled: true
-    version: 3.6.1
+    version: 3.6.2
   kotlin:
     serialization:
       enabled: true

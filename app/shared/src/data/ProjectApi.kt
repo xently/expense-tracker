@@ -12,15 +12,24 @@ import co.ke.xently.expense.tracker.model.RespondToInvitationRequest
 import co.ke.xently.expense.tracker.model.SeasonRevenueCalculation
 import co.ke.xently.expense.tracker.model.TranchePayment
 import io.ktor.client.HttpClient
+import io.ktor.client.HttpClientConfig
 import io.ktor.client.call.body
 import io.ktor.client.engine.HttpClientEngineFactory
+import io.ktor.client.plugins.HttpRedirect
+import io.ktor.client.plugins.HttpRequestRetry
+import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.plugins.auth.Auth
+import io.ktor.client.plugins.auth.authProvider
+import io.ktor.client.plugins.auth.providers.BearerAuthProvider
+import io.ktor.client.plugins.auth.providers.BearerTokens
+import io.ktor.client.plugins.auth.providers.bearer
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.client.plugins.defaultRequest
 import io.ktor.client.plugins.logging.LogLevel
 import io.ktor.client.plugins.logging.Logger
 import io.ktor.client.plugins.logging.Logging
 import io.ktor.client.request.delete
 import io.ktor.client.request.get
-import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
@@ -28,15 +37,19 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
+import io.ktor.http.isWebsocket
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlin.time.Duration.Companion.seconds
 import kotlin.uuid.Uuid
 
 const val DEMO_ACCESS_TOKEN = "local-demo-token"
 
 expect fun defaultDemoServiceUrl(): String
 expect fun defaultHttpClientEngine(): HttpClientEngineFactory<*>
+expect fun defaultHttpLogger(): Logger
+expect fun createPlatformHttpClient(block: HttpClientConfig<*>.() -> Unit): HttpClient
 
 @Serializable
 data class ProjectMemberResponse(
@@ -72,19 +85,17 @@ data class RevenueSplitPayload(
 )
 
 interface ProjectApi {
-    suspend fun getProfile(baseUrl: String, token: String): ProjectUser
+    suspend fun getProfile(baseUrl: String): ProjectUser
     suspend fun register(
         baseUrl: String,
-        token: String,
         username: String,
         displayName: String
     ): ProjectUser
 
-    suspend fun getProjects(baseUrl: String, token: String): MyProjectsResponse
-    suspend fun getInvitations(baseUrl: String, token: String): List<ProjectInvitation>
+    suspend fun getProjects(baseUrl: String): MyProjectsResponse
+    suspend fun getInvitations(baseUrl: String): List<ProjectInvitation>
     suspend fun createProject(
         baseUrl: String,
-        token: String,
         name: String,
         description: String,
         expenseCategories: List<String> = emptyList()
@@ -92,184 +103,214 @@ interface ProjectApi {
 
     suspend fun invite(
         baseUrl: String,
-        token: String,
         projectId: Uuid,
         username: String
     ): ProjectInvitation
 
     suspend fun respondToInvitation(
         baseUrl: String,
-        token: String,
         invitationId: Uuid,
         accept: Boolean
     ): ProjectInvitation
 
     suspend fun getMembers(
         baseUrl: String,
-        token: String,
         projectId: Uuid
     ): List<ProjectMemberResponse>
 
-    suspend fun getExpenses(baseUrl: String, token: String, projectId: Uuid): List<Expense>
+    suspend fun getExpenses(baseUrl: String, projectId: Uuid): List<Expense>
     suspend fun createExpense(
         baseUrl: String,
-        token: String,
         projectId: Uuid,
         payload: CreateExpensePayload
     ): Expense
 
-    suspend fun deleteExpense(baseUrl: String, token: String, projectId: Uuid, expenseId: Uuid)
-    suspend fun getTranches(baseUrl: String, token: String, projectId: Uuid): List<TranchePayment>
+    suspend fun deleteExpense(baseUrl: String, projectId: Uuid, expenseId: Uuid)
+    suspend fun getTranches(baseUrl: String, projectId: Uuid): List<TranchePayment>
     suspend fun createTranche(
         baseUrl: String,
-        token: String,
         projectId: Uuid,
         payload: CreateTranchePayload
     ): TranchePayment
 
     suspend fun calculateRevenueSplit(
         baseUrl: String,
-        token: String,
         projectId: Uuid,
         payload: RevenueSplitPayload
     ): SeasonRevenueCalculation
+
+    fun clearAuthCache() {}
 }
 
 class ApiException(val statusCode: Int, message: String) : Exception(message)
 
-class KtorProjectApi(
-    private val client: HttpClient = HttpClient(defaultHttpClientEngine()) {
-        expectSuccess = false
-        install(Logging) {
-            logger = object : Logger {
-                override fun log(message: String) = println(message)
-            }
-            level = LogLevel.HEADERS
-            sanitizeHeader { header -> header == HttpHeaders.Authorization }
+fun createDefaultHttpClient(
+    tokenStore: AuthTokenStore = InMemoryAuthTokenStore(),
+    refreshAccessToken: suspend () -> String? = { null }
+): HttpClient = createPlatformHttpClient {
+    expectSuccess = false
+    defaultRequest {
+        contentType(ContentType.Application.Json)
+    }
+    install(HttpRedirect) {
+        checkHttpMethod = false
+    }
+    install(HttpRequestRetry) {
+        retryIf(maxRetries = 3) { _, response ->
+            response.status == HttpStatusCode.RequestTimeout ||
+                response.status.value in 500..599
         }
-        install(ContentNegotiation) {
-            json(Json {
-                ignoreUnknownKeys = true
-                explicitNulls = false
-            })
+        exponentialDelay(baseDelayMs = 3_000L)
+    }
+    install(ContentNegotiation) {
+        json(Json {
+            ignoreUnknownKeys = true
+            explicitNulls = false
+        })
+    }
+    install(Logging) {
+        logger = defaultHttpLogger()
+        level = LogLevel.HEADERS
+        sanitizeHeader { header -> header == HttpHeaders.Authorization }
+    }
+    install(HttpTimeout) {
+        val timeout = 30.seconds.inWholeMilliseconds
+        connectTimeoutMillis = timeout
+        requestTimeoutMillis = timeout
+        socketTimeoutMillis = timeout
+    }
+    install(Auth) {
+        bearer {
+            loadTokens {
+                tokenStore.read()?.let { stored ->
+                    BearerTokens(
+                        accessToken = stored.accessToken,
+                        refreshToken = stored.refreshToken
+                    )
+                }
+            }
+            refreshTokens {
+                val freshToken = refreshAccessToken()?.takeIf { it.isNotBlank() }
+                if (freshToken != null) {
+                    val refreshToken = tokenStore.read()?.refreshToken ?: oldTokens?.refreshToken
+                    tokenStore.save(freshToken, refreshToken)
+                    BearerTokens(accessToken = freshToken, refreshToken = refreshToken)
+                } else {
+                    tokenStore.clear()
+                    null
+                }
+            }
+            sendWithoutRequest { request ->
+                request.headers[HttpHeaders.Authorization] != "" &&
+                    !request.url.protocol.isWebsocket()
+            }
         }
     }
+}
+
+class KtorProjectApi(
+    private val tokenStore: AuthTokenStore = InMemoryAuthTokenStore(),
+    private val refreshAccessToken: suspend () -> String? = { null },
+    private val client: HttpClient = createDefaultHttpClient(
+        tokenStore = tokenStore,
+        refreshAccessToken = refreshAccessToken
+    )
 ) : ProjectApi {
-    override suspend fun getProfile(baseUrl: String, token: String): ProjectUser =
-        client.get(url(baseUrl, "/me/profile")) { authorize(token) }.decode()
+    override fun clearAuthCache() {
+        client.authProvider<BearerAuthProvider>()?.clearToken()
+    }
+
+    override suspend fun getProfile(baseUrl: String): ProjectUser =
+        client.get(url(baseUrl, "/me/profile")).decode()
 
     override suspend fun register(
         baseUrl: String,
-        token: String,
         username: String,
         displayName: String
     ): ProjectUser = client.post(url(baseUrl, "/me/profile")) {
-        authorize(token)
         jsonBody(RegistrationRequest(username, displayName))
     }.decode()
 
-    override suspend fun getProjects(baseUrl: String, token: String): MyProjectsResponse =
-        client.get(url(baseUrl, "/me/projects")) { authorize(token) }.decode()
+    override suspend fun getProjects(baseUrl: String): MyProjectsResponse =
+        client.get(url(baseUrl, "/me/projects")).decode()
 
-    override suspend fun getInvitations(baseUrl: String, token: String): List<ProjectInvitation> =
-        client.get(url(baseUrl, "/me/invitations")) { authorize(token) }.decode()
+    override suspend fun getInvitations(baseUrl: String): List<ProjectInvitation> =
+        client.get(url(baseUrl, "/me/invitations")).decode()
 
     override suspend fun createProject(
         baseUrl: String,
-        token: String,
         name: String,
         description: String,
         expenseCategories: List<String>
     ): Project = client.post(url(baseUrl, "/projects")) {
-        authorize(token)
         jsonBody(CreateProjectRequest(name, description, expenseCategories))
     }.decode()
 
     override suspend fun invite(
         baseUrl: String,
-        token: String,
         projectId: Uuid,
         username: String
     ): ProjectInvitation = client.post(url(baseUrl, "/projects/$projectId/invitations")) {
-        authorize(token)
         jsonBody(InviteProjectPartnerRequest(username))
     }.decode()
 
     override suspend fun respondToInvitation(
         baseUrl: String,
-        token: String,
         invitationId: Uuid,
         accept: Boolean
     ): ProjectInvitation = client.post(url(baseUrl, "/invitations/$invitationId/respond")) {
-        authorize(token)
         jsonBody(RespondToInvitationRequest(accept))
     }.decode()
 
     override suspend fun getMembers(
         baseUrl: String,
-        token: String,
         projectId: Uuid
     ): List<ProjectMemberResponse> =
-        client.get(url(baseUrl, "/projects/$projectId/members")) { authorize(token) }.decode()
+        client.get(url(baseUrl, "/projects/$projectId/members")).decode()
 
     override suspend fun getExpenses(
         baseUrl: String,
-        token: String,
         projectId: Uuid
     ): List<Expense> =
-        client.get(url(baseUrl, "/projects/$projectId/expenses")) { authorize(token) }.decode()
+        client.get(url(baseUrl, "/projects/$projectId/expenses")).decode()
 
     override suspend fun createExpense(
         baseUrl: String,
-        token: String,
         projectId: Uuid,
         payload: CreateExpensePayload
     ): Expense = client.post(url(baseUrl, "/projects/$projectId/expenses")) {
-        authorize(token)
         jsonBody(payload)
     }.decode()
 
     override suspend fun deleteExpense(
         baseUrl: String,
-        token: String,
         projectId: Uuid,
         expenseId: Uuid
     ) {
-        client.delete(url(baseUrl, "/projects/$projectId/expenses/$expenseId")) {
-            authorize(token)
-        }.decode<Unit>()
+        client.delete(url(baseUrl, "/projects/$projectId/expenses/$expenseId")).decode<Unit>()
     }
 
     override suspend fun getTranches(
         baseUrl: String,
-        token: String,
         projectId: Uuid
     ): List<TranchePayment> =
-        client.get(url(baseUrl, "/projects/$projectId/tranches")) { authorize(token) }.decode()
+        client.get(url(baseUrl, "/projects/$projectId/tranches")).decode()
 
     override suspend fun createTranche(
         baseUrl: String,
-        token: String,
         projectId: Uuid,
         payload: CreateTranchePayload
     ): TranchePayment = client.post(url(baseUrl, "/projects/$projectId/tranches")) {
-        authorize(token)
         jsonBody(payload)
     }.decode()
 
     override suspend fun calculateRevenueSplit(
         baseUrl: String,
-        token: String,
         projectId: Uuid,
         payload: RevenueSplitPayload
     ): SeasonRevenueCalculation = client.post(url(baseUrl, "/projects/$projectId/revenue-split")) {
-        authorize(token)
         jsonBody(payload)
     }.decode()
-
-    private fun io.ktor.client.request.HttpRequestBuilder.authorize(token: String) {
-        header(HttpHeaders.Authorization, "Bearer $token")
-    }
 
     private fun io.ktor.client.request.HttpRequestBuilder.jsonBody(body: Any) {
         contentType(ContentType.Application.Json)

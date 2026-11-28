@@ -19,6 +19,7 @@ import co.ke.xently.expense.tracker.model.Project
 import co.ke.xently.expense.tracker.model.ProjectUser
 import co.ke.xently.expense.tracker.model.TranchePayment
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -144,6 +145,85 @@ class ThemePreferenceStore(private val dataStore: DataStore<Preferences>) {
     }
 }
 
+data class StoredAuthTokens(
+    val accessToken: String,
+    val refreshToken: String? = null
+)
+
+interface AuthTokenStore {
+    val tokens: Flow<StoredAuthTokens?>
+    suspend fun read(): StoredAuthTokens?
+    suspend fun save(accessToken: String, refreshToken: String? = null)
+    suspend fun clear()
+}
+
+class DataStoreAuthTokenStore(private val dataStore: DataStore<Preferences>) : AuthTokenStore {
+    private val accessTokenKey = stringPreferencesKey("auth.access_token")
+    private val refreshTokenKey = stringPreferencesKey("auth.refresh_token")
+
+    override val tokens: Flow<StoredAuthTokens?> = dataStore.data
+        .map { preferences -> preferences.toStoredAuthTokens() }
+        .catch { emit(null) }
+
+    override suspend fun read(): StoredAuthTokens? =
+        dataStore.data.first().toStoredAuthTokens()
+
+    override suspend fun save(accessToken: String, refreshToken: String?) {
+        val normalizedAccess = accessToken.trim()
+        if (normalizedAccess.isEmpty()) {
+            clear()
+            return
+        }
+        val normalizedRefresh = refreshToken?.trim()?.takeIf { it.isNotEmpty() }
+        dataStore.edit { preferences ->
+            preferences[accessTokenKey] = normalizedAccess
+            if (normalizedRefresh != null) {
+                preferences[refreshTokenKey] = normalizedRefresh
+            }
+        }
+    }
+
+    override suspend fun clear() {
+        dataStore.edit { preferences ->
+            preferences.remove(accessTokenKey)
+            preferences.remove(refreshTokenKey)
+        }
+    }
+
+    private fun Preferences.toStoredAuthTokens(): StoredAuthTokens? {
+        val access = this[accessTokenKey]?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val refresh = this[refreshTokenKey]?.trim()?.takeIf { it.isNotEmpty() }
+        return StoredAuthTokens(accessToken = access, refreshToken = refresh)
+    }
+}
+
+class InMemoryAuthTokenStore(initialTokens: StoredAuthTokens? = null) : AuthTokenStore {
+    private val state = MutableStateFlow(initialTokens)
+
+    override val tokens: Flow<StoredAuthTokens?> = state
+
+    override suspend fun read(): StoredAuthTokens? = state.value
+
+    override suspend fun save(accessToken: String, refreshToken: String?) {
+        val normalizedAccess = accessToken.trim()
+        if (normalizedAccess.isEmpty()) {
+            clear()
+            return
+        }
+        val normalizedRefresh = refreshToken?.trim()?.takeIf { it.isNotEmpty() }
+            ?: state.value?.refreshToken
+        state.value = StoredAuthTokens(
+            accessToken = normalizedAccess,
+            refreshToken = normalizedRefresh
+        )
+    }
+
+    override suspend fun clear() {
+        state.value = null
+    }
+}
+
 expect fun initializeClientStorage(platformContext: Any? = null)
 expect fun createWorkspaceCache(): WorkspaceCache
 expect fun createThemePreferenceStore(): ThemePreferenceStore
+expect fun createAuthTokenStore(): AuthTokenStore

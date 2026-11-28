@@ -1,16 +1,23 @@
 package co.ke.xently.expense.tracker.auth
 
-import android.content.Context
+import android.app.Activity
+import android.app.Application
 import android.content.Intent
-import android.net.Uri
+import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.result.ActivityResult
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.net.toUri
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import co.ke.xently.expense.tracker.data.AuthTokenStore
+import co.ke.xently.expense.tracker.data.requireAndroidPreferences
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.suspendCancellableCoroutine
 import net.openid.appauth.AuthState
 import net.openid.appauth.AuthorizationException
@@ -20,38 +27,51 @@ import net.openid.appauth.AuthorizationService
 import net.openid.appauth.AuthorizationServiceConfiguration
 import net.openid.appauth.ResponseTypeValues
 import kotlin.coroutines.resume
-import androidx.core.content.edit
-import androidx.core.net.toUri
 
-private const val AUTH_PREFS = "xently_oauth_prefs"
-private const val AUTH_STATE_KEY = "auth_state_json"
+private val AUTH_STATE_KEY = stringPreferencesKey("auth.appauth_state_json")
 private const val ANDROID_REDIRECT_URI = "co.ke.xently.expense.tracker://oauth2redirect"
 
 private object AndroidAppAuthHost {
-    private var appContext: Context? = null
     private var authService: AuthorizationService? = null
     private var authLauncher: ActivityResultLauncher<Intent>? = null
+    private var registeredActivity: ComponentActivity? = null
     private var pendingAuthResult: CompletableDeferred<ActivityResult>? = null
 
-    fun initialize(activity: ComponentActivity) {
-        val context = activity.applicationContext
-        if (appContext == null) {
-            appContext = context
-            authService = AuthorizationService(context)
-        }
-        authLauncher = activity.registerForActivityResult(
-            ActivityResultContracts.StartActivityForResult()
-        ) { result ->
-            pendingAuthResult?.complete(result)
-            pendingAuthResult = null
-        }
+    fun initialize(application: Application) {
+        val context = application.applicationContext
+        authService = AuthorizationService(context)
+        application.registerActivityLifecycleCallbacks(
+            object : Application.ActivityLifecycleCallbacks {
+                override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
+                    if (activity is ComponentActivity && !activity.javaClass.name.startsWith("net.openid.appauth.")) {
+                        registeredActivity = activity
+                        authLauncher = activity.registerForActivityResult(
+                            ActivityResultContracts.StartActivityForResult()
+                        ) { result ->
+                            pendingAuthResult?.complete(result)
+                            pendingAuthResult = null
+                        }
+                    }
+                }
+
+                override fun onActivityStarted(activity: Activity) = Unit
+                override fun onActivityResumed(activity: Activity) = Unit
+                override fun onActivityPaused(activity: Activity) = Unit
+                override fun onActivityStopped(activity: Activity) = Unit
+                override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+
+                override fun onActivityDestroyed(activity: Activity) {
+                    if (registeredActivity === activity) {
+                        registeredActivity = null
+                        authLauncher = null
+                    }
+                }
+            }
+        )
     }
 
-    fun requireContext(): Context =
-        requireNotNull(appContext) { "Call initializeAndroidOAuth(activity) in MainActivity.onCreate" }
-
     fun requireService(): AuthorizationService =
-        requireNotNull(authService) { "Call initializeAndroidOAuth(activity) in MainActivity.onCreate" }
+        requireNotNull(authService) { "Call initializeAndroidOAuth(application) in Application.onCreate" }
 
     suspend fun launchAuthorization(intent: Intent): ActivityResult {
         val launcher = requireNotNull(authLauncher) {
@@ -65,45 +85,52 @@ private object AndroidAppAuthHost {
     }
 }
 
-fun initializeAndroidOAuth(activity: ComponentActivity) {
-    AndroidAppAuthHost.initialize(activity)
+fun initializeAndroidOAuth(application: Application) {
+    AndroidAppAuthHost.initialize(application)
 }
 
-actual fun createOAuthClient(config: OAuthConfig): OAuthClient = AndroidAppAuthClient(config)
+actual fun createOAuthClient(
+    config: OAuthConfig,
+    tokenStore: AuthTokenStore
+): OAuthClient = AndroidAppAuthClient(config, tokenStore)
 
 private class AndroidAppAuthClient(
-    private val config: OAuthConfig
+    private val config: OAuthConfig,
+    private val tokenStore: AuthTokenStore
 ) : OAuthClient {
     private val _sessionState = MutableStateFlow<OAuthSessionState>(OAuthSessionState.SignedOut)
     override val sessionState: StateFlow<OAuthSessionState> = _sessionState.asStateFlow()
 
-    private fun readAuthState(): AuthState {
-        val prefs = AndroidAppAuthHost.requireContext()
-            .getSharedPreferences(AUTH_PREFS, Context.MODE_PRIVATE)
-        val raw = prefs.getString(AUTH_STATE_KEY, null) ?: return AuthState()
+    private suspend fun readAuthState(): AuthState {
+        val raw = requireAndroidPreferences().data.first()[AUTH_STATE_KEY] ?: return AuthState()
         return runCatching { AuthState.jsonDeserialize(raw) }.getOrElse { AuthState() }
     }
 
-    private fun writeAuthState(authState: AuthState?) {
-        val prefs = AndroidAppAuthHost.requireContext()
-            .getSharedPreferences(AUTH_PREFS, Context.MODE_PRIVATE)
-        prefs.edit {
-            if (authState == null) remove(AUTH_STATE_KEY)
-            else putString(AUTH_STATE_KEY, authState.jsonSerializeString())
+    private suspend fun writeAuthState(authState: AuthState?) {
+        requireAndroidPreferences().edit { prefs ->
+            if (authState == null) prefs.remove(AUTH_STATE_KEY)
+            else prefs[AUTH_STATE_KEY] = authState.jsonSerializeString()
         }
     }
 
     override suspend fun restoreSession(): String? {
         val authState = readAuthState()
         if (!authState.isAuthorized) {
-            _sessionState.value = OAuthSessionState.SignedOut
-            return null
+            val storedToken = tokenStore.read()?.accessToken
+            _sessionState.value = if (storedToken != null) {
+                OAuthSessionState.SignedIn(storedToken)
+            } else {
+                OAuthSessionState.SignedOut
+            }
+            return storedToken
         }
-        val token = refreshWithAuthState(authState)
-        _sessionState.value = if (token != null) {
-            OAuthSessionState.SignedIn(token)
+        val token = refreshWithAuthState(authState, forceRefresh = false)
+        if (token != null) {
+            tokenStore.save(token, authState.refreshToken)
+            _sessionState.value = OAuthSessionState.SignedIn(token)
         } else {
-            OAuthSessionState.SignedOut
+            tokenStore.clear()
+            _sessionState.value = OAuthSessionState.SignedOut
         }
         return token
     }
@@ -134,12 +161,11 @@ private class AndroidAppAuthClient(
                 throw (exception ?: IllegalStateException("Authorization failed"))
             }
 
-            val tokenResponse = suspendCancellableCoroutine { cont ->
+            val tokenResponseResult = suspendCancellableCoroutine { cont ->
                 authService.performTokenRequest(
                     response.createTokenExchangeRequest()
                 ) { tokenResp, tokenEx ->
                     authState.update(tokenResp, tokenEx)
-                    writeAuthState(authState)
                     if (tokenResp != null) {
                         cont.resume(Result.success(tokenResp))
                     } else {
@@ -150,10 +176,13 @@ private class AndroidAppAuthClient(
                         )
                     }
                 }
-            }.getOrThrow()
+            }
+            writeAuthState(authState)
+            val tokenResponse = tokenResponseResult.getOrThrow()
 
             val accessToken = tokenResponse.accessToken
                 ?: throw IllegalStateException("Missing access token in token response")
+            tokenStore.save(accessToken, tokenResponse.refreshToken ?: authState.refreshToken)
             _sessionState.value = OAuthSessionState.SignedIn(accessToken)
             accessToken
         }.onFailure { error ->
@@ -163,12 +192,25 @@ private class AndroidAppAuthClient(
 
     override suspend fun getFreshAccessToken(): String? {
         val authState = readAuthState()
-        if (!authState.isAuthorized) return null
-        return refreshWithAuthState(authState)
+        if (!authState.isAuthorized) {
+            tokenStore.clear()
+            _sessionState.value = OAuthSessionState.SignedOut
+            return null
+        }
+        val token = refreshWithAuthState(authState, forceRefresh = true)
+        if (token != null) {
+            tokenStore.save(token, authState.refreshToken)
+            _sessionState.value = OAuthSessionState.SignedIn(token)
+        } else {
+            tokenStore.clear()
+            _sessionState.value = OAuthSessionState.SignedOut
+        }
+        return token
     }
 
     override suspend fun signOut() {
         writeAuthState(null)
+        tokenStore.clear()
         _sessionState.value = OAuthSessionState.SignedOut
     }
 
@@ -189,11 +231,17 @@ private class AndroidAppAuthClient(
             }
         }.getOrThrow()
 
-    private suspend fun refreshWithAuthState(authState: AuthState): String? {
+    private suspend fun refreshWithAuthState(
+        authState: AuthState,
+        forceRefresh: Boolean
+    ): String? {
         val authService = AndroidAppAuthHost.requireService()
-        return suspendCancellableCoroutine { cont ->
+        if (forceRefresh) {
+            if (authState.refreshToken.isNullOrBlank()) return null
+            authState.needsTokenRefresh = true
+        }
+        val token = suspendCancellableCoroutine { cont ->
             authState.performActionWithFreshTokens(authService) { accessToken, _, ex ->
-                writeAuthState(authState)
                 if (ex == null && !accessToken.isNullOrBlank()) {
                     cont.resume(accessToken)
                 } else {
@@ -201,5 +249,7 @@ private class AndroidAppAuthClient(
                 }
             }
         }
+        writeAuthState(authState)
+        return token
     }
 }
