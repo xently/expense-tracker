@@ -12,18 +12,16 @@ enabled compatibility mode.
 
 - Ktor `EngineMain` loads `server/resources/application.yaml` by default. It sets host `0.0.0.0`,
   API port `8081` (the web development server uses `8080`), and the `mainModule` entry point.
-- **Default configuration:** `./kotlin run -m server` uses `application.yaml`, leaves demo mode
-  disabled, and uses Firebase token verification.
-- **Local UI demo:** `./kotlin run -m server -- -config=application-dev.yaml` loads
-  `server/resources/application-dev.yaml`, which explicitly enables the in-memory demo seed and
-  fixed demo token. The Amper resource path is the classpath name `application-dev.yaml`; the older
-  `src/main/resources/application-dev.yaml` argument is accepted only when no file/resource exists
-  at that path and the Amper classpath resource is available.
-- **Configuration keys:** `app.demoMode`, `app.projectRepository`,
-  `app.enableLegacyFinanceRoutes`, `app.firebaseProjectId`, and `app.database` are in the YAML file.
-  Production defaults to PostgreSQL and Firebase token verification; configure the database and
-  provide Google Application Default Credentials through the runtime identity or
-  `GOOGLE_APPLICATION_CREDENTIALS`.
+- **Default configuration:** `./kotlin run -m server` uses `application.yaml` and connects to
+  PostgreSQL with OAuth2/OIDC token verification.
+- **Local development:** `./kotlin run -m server -- -config=application-dev.yaml` loads
+  `server/resources/application-dev.yaml`. The Amper resource path is the classpath name
+  `application-dev.yaml`; the older `src/main/resources/application-dev.yaml` argument is accepted
+  only when no file/resource exists at that path and the Amper classpath resource is available.
+- **Configuration keys:** `app.projectRepository`, `app.enableLegacyFinanceRoutes`,
+  `app.firebaseProjectId`, and `app.database` are in the YAML file. Production defaults to
+  PostgreSQL; configure the database and provide Google Application Default Credentials through the
+  runtime identity or `GOOGLE_APPLICATION_CREDENTIALS` for FCM.
 
 ### 2. Database Persistence
 
@@ -110,9 +108,6 @@ The server exposes built-in OpenAPI 3.0 specifications and interactive Swagger U
 
 - **Interactive Swagger UI:** `http://localhost:8081/api/v1/swagger`
 - **OpenAPI 3.0 JSON Spec:** `http://localhost:8081/api/v1/openapi.json`
-
-The same API endpoints are used by the demo client; it connects with its platform-local endpoint
-and the development-only demo token, so the user does not configure connection details.
 
 ### Project API (default)
 

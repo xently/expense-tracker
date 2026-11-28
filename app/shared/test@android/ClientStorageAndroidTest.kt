@@ -8,17 +8,17 @@ class ClientStorageAndroidTest {
     fun configuredServiceUrlIsUsed() {
         assertEquals(
             "http://192.168.1.25:8081",
-            resolveDemoServiceUrl("http://192.168.1.25:8081")
+            resolveServiceUrl("http://192.168.1.25:8081")
         )
     }
 
     @Test
     fun missingServiceUrlUsesAndroidEmulatorDefault() {
-        assertEquals("http://10.0.2.2:8081", resolveDemoServiceUrl(null))
+        assertEquals("http://10.0.2.2:8081", resolveServiceUrl(null))
     }
 
     @Test
     fun blankServiceUrlUsesAndroidEmulatorDefault() {
-        assertEquals("http://10.0.2.2:8081", resolveDemoServiceUrl("  \t "))
+        assertEquals("http://10.0.2.2:8081", resolveServiceUrl("  \t "))
     }
 }

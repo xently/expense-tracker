@@ -3,7 +3,6 @@ package co.ke.xently.expense.tracker.auth
 import co.ke.xently.expense.tracker.data.AuthTokenStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 
@@ -40,12 +39,12 @@ private class IosAppAuthClient(
     private val config: OAuthConfig,
     private val tokenStore: AuthTokenStore
 ) : OAuthClient {
-    private val _sessionState = MutableStateFlow<OAuthSessionState>(OAuthSessionState.SignedOut)
-    override val sessionState: StateFlow<OAuthSessionState> = _sessionState.asStateFlow()
+    override val sessionState: StateFlow<OAuthSessionState>
+        field = MutableStateFlow<OAuthSessionState>(OAuthSessionState.SignedOut)
 
     override suspend fun restoreSession(): String? {
         val provider = IosAppAuthHost.provider ?: return tokenStore.read()?.accessToken?.also {
-            _sessionState.value = OAuthSessionState.SignedIn(it)
+            sessionState.value = OAuthSessionState.SignedIn(it)
         }
         val tokens = suspendCancellableCoroutine<Pair<String?, String?>> { cont ->
             provider.restoreSession { accessToken, refreshToken, _ ->
@@ -55,10 +54,10 @@ private class IosAppAuthClient(
         val token = tokens.first
         if (token != null) {
             tokenStore.save(token, tokens.second)
-            _sessionState.value = OAuthSessionState.SignedIn(token)
+            sessionState.value = OAuthSessionState.SignedIn(token)
         } else {
             tokenStore.clear()
-            _sessionState.value = OAuthSessionState.SignedOut
+            sessionState.value = OAuthSessionState.SignedOut
         }
         return token
     }
@@ -68,7 +67,7 @@ private class IosAppAuthClient(
             ?: return Result.failure(
                 IllegalStateException("AppAuth-iOS provider is not registered")
             )
-        _sessionState.value = OAuthSessionState.SigningIn
+        sessionState.value = OAuthSessionState.SigningIn
         val outcome = suspendCancellableCoroutine<Triple<String?, String?, String?>> { cont ->
             provider.signIn(
                 issuer = config.issuer,
@@ -82,11 +81,11 @@ private class IosAppAuthClient(
         val accessToken = outcome.first?.takeIf { it.isNotBlank() }
         return if (accessToken != null) {
             tokenStore.save(accessToken, outcome.second)
-            _sessionState.value = OAuthSessionState.SignedIn(accessToken)
+            sessionState.value = OAuthSessionState.SignedIn(accessToken)
             Result.success(accessToken)
         } else {
             val message = outcome.third ?: "OAuth2 sign-in failed"
-            _sessionState.value = OAuthSessionState.Error(message)
+            sessionState.value = OAuthSessionState.Error(message)
             Result.failure(IllegalStateException(message))
         }
     }
@@ -101,10 +100,10 @@ private class IosAppAuthClient(
         val token = tokens.first
         if (token != null) {
             tokenStore.save(token, tokens.second)
-            _sessionState.value = OAuthSessionState.SignedIn(token)
+            sessionState.value = OAuthSessionState.SignedIn(token)
         } else {
             tokenStore.clear()
-            _sessionState.value = OAuthSessionState.SignedOut
+            sessionState.value = OAuthSessionState.SignedOut
         }
         return token
     }
@@ -112,6 +111,6 @@ private class IosAppAuthClient(
     override suspend fun signOut() {
         IosAppAuthHost.provider?.signOut()
         tokenStore.clear()
-        _sessionState.value = OAuthSessionState.SignedOut
+        sessionState.value = OAuthSessionState.SignedOut
     }
 }

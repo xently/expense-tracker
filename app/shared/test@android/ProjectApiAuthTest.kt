@@ -27,12 +27,15 @@ class ProjectApiAuthTest {
         }
         try {
             val tokenStore = InMemoryAuthTokenStore(StoredAuthTokens("token-one"))
-            val api = KtorProjectApi(tokenStore = tokenStore)
+            val api = KtorProjectApi(
+                baseUrl = "http://127.0.0.1:${server.localPort}",
+                tokenStore = tokenStore
+            )
 
-            api.getProfile("http://127.0.0.1:${server.localPort}")
+            api.getProfile()
             tokenStore.save("token-two")
             api.clearAuthCache()
-            api.getProfile("http://127.0.0.1:${server.localPort}")
+            api.getProfile()
 
             assertEquals(listOf<String?>("Bearer token-one", "Bearer token-two"), seenAuthHeaders)
         } finally {
@@ -86,6 +89,7 @@ class ProjectApiAuthTest {
 
             var refreshCalls = 0
             val api = KtorProjectApi(
+                baseUrl = "http://127.0.0.1:${server.localPort}",
                 tokenStore = tokenStore,
                 refreshAccessToken = {
                     refreshCalls++
@@ -93,7 +97,7 @@ class ProjectApiAuthTest {
                 }
             )
 
-            val profile = api.getProfile("http://127.0.0.1:${server.localPort}")
+            val profile = api.getProfile()
             assertEquals("vin", profile.username)
             assertEquals(1, refreshCalls)
             assertEquals(listOf<String?>("Bearer expired-token", "Bearer fresh-token"), seenAuthHeaders)
@@ -120,6 +124,7 @@ class ProjectApiAuthTest {
 
             var refreshCalls = 0
             val api = KtorProjectApi(
+                baseUrl = "http://127.0.0.1:${server.localPort}",
                 tokenStore = tokenStore,
                 refreshAccessToken = {
                     refreshCalls++
@@ -128,7 +133,7 @@ class ProjectApiAuthTest {
             )
 
             val error = assertFailsWith<ApiException> {
-                api.getProfile("http://127.0.0.1:${server.localPort}")
+                api.getProfile()
             }
             assertEquals(401, error.statusCode)
             assertEquals(1, refreshCalls)

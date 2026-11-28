@@ -6,9 +6,7 @@ import co.ke.xently.expense.tracker.model.MyProjectsResponse
 import co.ke.xently.expense.tracker.model.Project
 import co.ke.xently.expense.tracker.model.ProjectInvitation
 import co.ke.xently.expense.tracker.model.ProjectUser
-import co.ke.xently.expense.tracker.server.repository.DEMO_USER_ID
 import co.ke.xently.expense.tracker.server.repository.InMemoryRepositoryProvider
-import co.ke.xently.expense.tracker.server.repository.seedDemoWorkspace
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
@@ -160,65 +158,6 @@ class ApplicationTest {
                 header(HttpHeaders.Authorization, "Bearer $wrongToken")
             }.status
         )
-    }
-
-    @Test
-    fun demoAuthenticationRequiresExplicitInMemoryConfiguration() {
-        assertEquals(false, demoAuthenticationEnabled("inmemory", false))
-        assertEquals(false, demoAuthenticationEnabled("postgres", false))
-        assertEquals(true, demoAuthenticationEnabled("inmemory", true))
-        assertFailsWith<IllegalArgumentException> {
-            demoAuthenticationEnabled("postgres", true)
-        }
-    }
-
-    @Test
-    fun demoWorkspaceIsSeededAndAccessibleWithValidOidcToken() = testApplication {
-        val repositoryProvider = InMemoryRepositoryProvider()
-        val project = seedDemoWorkspace(repositoryProvider.projectRepository)
-        application {
-            module(
-                repositoryProvider = repositoryProvider
-            )
-        }
-
-        assertEquals(HttpStatusCode.Unauthorized, client.get("/api/v1/me/projects").status)
-        assertEquals(
-            HttpStatusCode.Unauthorized,
-            client.get("/api/v1/me/projects") {
-                header(HttpHeaders.Authorization, "Bearer invalid-demo-token")
-            }.status
-        )
-
-        val headers = HttpHeaders.Authorization to "Bearer ${tokenFor(DEMO_USER_ID)}"
-        val profile = client.get("/api/v1/me/profile") { header(headers.first, headers.second) }
-        assertEquals(HttpStatusCode.OK, profile.status)
-        assertTrue(profile.bodyAsText().contains("vin"))
-
-        val projectsResponse =
-            client.get("/api/v1/me/projects") { header(headers.first, headers.second) }
-        assertEquals(HttpStatusCode.OK, projectsResponse.status)
-        val projects = json.decodeFromString<MyProjectsResponse>(projectsResponse.bodyAsText())
-        assertEquals(listOf(project.id), projects.projects.map { it.id })
-        assertEquals(project.id, projects.defaultProjectId)
-
-        val invitations =
-            client.get("/api/v1/me/invitations") { header(headers.first, headers.second) }
-        assertEquals(HttpStatusCode.OK, invitations.status)
-        assertTrue(invitations.bodyAsText().contains("Community Orchard"))
-
-        val expenses = client.get("/api/v1/projects/${project.id}/expenses") {
-            header(headers.first, headers.second)
-        }
-        assertEquals(HttpStatusCode.OK, expenses.status)
-        assertTrue(expenses.bodyAsText().contains("Land preparation"))
-        assertTrue(expenses.bodyAsText().contains("Seedlings and delivery"))
-
-        val tranches = client.get("/api/v1/projects/${project.id}/tranches") {
-            header(headers.first, headers.second)
-        }
-        assertEquals(HttpStatusCode.OK, tranches.status)
-        assertTrue(tranches.bodyAsText().contains("DEMO-001"))
     }
 
     @Test

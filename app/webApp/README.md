@@ -40,5 +40,5 @@ browsers.
 ./kotlin run -m webApp
 ```
 
-The web development server uses port `8080`; its demo API is served separately by the backend on
+The web development server uses port `8080`; its API is served separately by the backend on
 port `8081`.

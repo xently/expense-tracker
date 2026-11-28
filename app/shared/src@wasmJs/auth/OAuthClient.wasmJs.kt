@@ -3,7 +3,6 @@ package co.ke.xently.expense.tracker.auth
 import co.ke.xently.expense.tracker.data.AuthTokenStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 
@@ -165,8 +164,8 @@ private class WebAppAuthClient(
     private val config: OAuthConfig,
     private val tokenStore: AuthTokenStore
 ) : OAuthClient {
-    private val _sessionState = MutableStateFlow<OAuthSessionState>(OAuthSessionState.SignedOut)
-    override val sessionState: StateFlow<OAuthSessionState> = _sessionState.asStateFlow()
+    override val sessionState: StateFlow<OAuthSessionState>
+        field = MutableStateFlow<OAuthSessionState>(OAuthSessionState.SignedOut)
 
     override suspend fun restoreSession(): String? {
         if (hasAuthorizationCodeCallback()) {
@@ -180,13 +179,13 @@ private class WebAppAuthClient(
             val accessToken = completed.first
             if (accessToken != null) {
                 tokenStore.save(accessToken, completed.second)
-                _sessionState.value = OAuthSessionState.SignedIn(accessToken)
+                sessionState.value = OAuthSessionState.SignedIn(accessToken)
                 return accessToken
             }
         }
 
         val existing = tokenStore.read()?.accessToken?.takeIf { it.isNotBlank() }
-        _sessionState.value = if (existing != null) {
+        sessionState.value = if (existing != null) {
             OAuthSessionState.SignedIn(existing)
         } else {
             OAuthSessionState.SignedOut
@@ -195,7 +194,7 @@ private class WebAppAuthClient(
     }
 
     override suspend fun signIn(): Result<String> {
-        _sessionState.value = OAuthSessionState.SigningIn
+        sessionState.value = OAuthSessionState.SigningIn
         setLocalStorageItem(ISSUER_STORAGE_KEY, config.issuer)
         setLocalStorageItem(CLIENT_ID_STORAGE_KEY, config.clientId)
         val scope = config.scopes.joinToString(" ")
@@ -206,7 +205,7 @@ private class WebAppAuthClient(
                 redirectUri = currentRedirectUri(),
                 scope = scope
             ) { error ->
-                _sessionState.value = OAuthSessionState.Error(error)
+                sessionState.value = OAuthSessionState.Error(error)
                 if (cont.isActive) cont.resume(Result.failure(IllegalStateException(error)))
             }
         }
@@ -216,7 +215,7 @@ private class WebAppAuthClient(
         val refreshToken = tokenStore.read()?.refreshToken?.takeIf { it.isNotBlank() }
             ?: run {
                 tokenStore.clear()
-                _sessionState.value = OAuthSessionState.SignedOut
+                sessionState.value = OAuthSessionState.SignedOut
                 return null
             }
         val refreshed = suspendCancellableCoroutine { cont ->
@@ -232,10 +231,10 @@ private class WebAppAuthClient(
         val access = refreshed.first
         if (access != null) {
             tokenStore.save(access, refreshed.second)
-            _sessionState.value = OAuthSessionState.SignedIn(access)
+            sessionState.value = OAuthSessionState.SignedIn(access)
         } else {
             tokenStore.clear()
-            _sessionState.value = OAuthSessionState.SignedOut
+            sessionState.value = OAuthSessionState.SignedOut
         }
         return access
     }
@@ -248,6 +247,6 @@ private class WebAppAuthClient(
         removeLocalStorageItem(ISSUER_STORAGE_KEY)
         removeLocalStorageItem(CLIENT_ID_STORAGE_KEY)
         removeLocalStorageItem(ID_TOKEN_STORAGE_KEY)
-        _sessionState.value = OAuthSessionState.SignedOut
+        sessionState.value = OAuthSessionState.SignedOut
     }
 }
