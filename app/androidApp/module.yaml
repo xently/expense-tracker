@@ -3,6 +3,7 @@ product: android/app
 dependencies:
   - //app/shared
   - $libs.androidx.activity.compose
+  - $libs.koin.core
   - $compose.preview
   - $compose.uiTooling
 

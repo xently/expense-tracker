@@ -35,8 +35,8 @@ internal fun RegistrationScreen(
     state: ProjectWorkspaceState,
     onEvent: (ProjectWorkspaceEvent) -> Unit
 ) {
-    var username by remember { mutableStateOf("") }
-    var displayName by remember { mutableStateOf("") }
+    var username by remember(state.defaultUsername) { mutableStateOf(state.defaultUsername) }
+    var displayName by remember(state.defaultDisplayName) { mutableStateOf(state.defaultDisplayName) }
     Column(
         Modifier
             .fillMaxSize()

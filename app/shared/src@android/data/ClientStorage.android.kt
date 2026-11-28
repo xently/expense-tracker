@@ -11,6 +11,7 @@ import okio.Path.Companion.toPath
 private const val DEFAULT_DEMO_SERVICE_URL = "http://10.0.2.2:8081"
 private const val DEMO_SERVICE_URL_RESOURCE_NAME = "demo_service_url"
 
+private var appContextRef: Context? = null
 private var database: ProjectWorkspaceDatabase? = null
 private var preferences: DataStore<Preferences>? = null
 private var demoServiceUrl: String = DEFAULT_DEMO_SERVICE_URL
@@ -24,6 +25,7 @@ actual fun initializeClientStorage(platformContext: Any?) {
     if (database != null && preferences != null) return
     val appContext = (platformContext as? Context)?.applicationContext
         ?: error("Android application context is required")
+    appContextRef = appContext
     val demoServiceUrlResourceId = appContext.resources.getIdentifier(
         DEMO_SERVICE_URL_RESOURCE_NAME,
         "string",
@@ -52,3 +54,6 @@ actual fun createAuthTokenStore(): AuthTokenStore =
 
 internal fun requireAndroidPreferences(): DataStore<Preferences> =
     requireNotNull(preferences) { "Client storage was not initialized" }
+
+internal fun requireAndroidAppContext(): Context =
+    requireNotNull(appContextRef) { "Client storage was not initialized" }

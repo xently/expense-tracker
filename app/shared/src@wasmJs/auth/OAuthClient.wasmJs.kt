@@ -9,6 +9,7 @@ import kotlin.coroutines.resume
 
 private const val ISSUER_STORAGE_KEY = "xently_appauth_issuer"
 private const val CLIENT_ID_STORAGE_KEY = "xently_appauth_client_id"
+private const val ID_TOKEN_STORAGE_KEY = "xently_appauth_id_token"
 
 @JsFun("() => window.location.origin + window.location.pathname")
 private external fun currentRedirectUri(): String
@@ -101,6 +102,9 @@ private external fun jsPerformAppAuthRedirect(
                 })
                 .then(tokenResponse => {
                     window.history.replaceState({}, document.title, window.location.pathname);
+                    if (tokenResponse.idToken) {
+                        window.localStorage.setItem('xently_appauth_id_token', tokenResponse.idToken);
+                    }
                     onResult(tokenResponse.accessToken || null, tokenResponse.refreshToken || null, null);
                 })
                 .catch(err => onResult(null, null, err && err.message ? err.message : String(err)));
@@ -236,10 +240,14 @@ private class WebAppAuthClient(
         return access
     }
 
+    override suspend fun currentUserProfile(): OidcUserProfile? =
+        parseOidcUserProfileFromIdToken(getLocalStorageItem(ID_TOKEN_STORAGE_KEY))
+
     override suspend fun signOut() {
         tokenStore.clear()
         removeLocalStorageItem(ISSUER_STORAGE_KEY)
         removeLocalStorageItem(CLIENT_ID_STORAGE_KEY)
+        removeLocalStorageItem(ID_TOKEN_STORAGE_KEY)
         _sessionState.value = OAuthSessionState.SignedOut
     }
 }
