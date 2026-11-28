@@ -3,6 +3,8 @@ package co.ke.xently.expense.tracker
 import androidx.lifecycle.ViewModelStore
 import co.ke.xently.expense.tracker.auth.OAuthClient
 import co.ke.xently.expense.tracker.auth.OAuthSessionState
+import co.ke.xently.expense.tracker.auth.OidcUserProfile
+import co.ke.xently.expense.tracker.auth.parseOidcUserProfileFromIdToken
 import co.ke.xently.expense.tracker.data.ApiException
 import co.ke.xently.expense.tracker.data.CachedProjectMember
 import co.ke.xently.expense.tracker.data.CachedProjectSnapshot
@@ -562,6 +564,55 @@ class ProjectWorkspaceViewModelTest {
     }
 
     @Test
+    fun parseOidcUserProfileExtractsPreferredUsernameAndFullName() {
+        // {"preferred_username":"creator","name":"Creator User","email":"creator@example.com"}
+        val payload = "eyJwcmVmZXJyZWRfdXNlcm5hbWUiOiJjcmVhdG9yIiwibmFtZSI6IkNyZWF0b3IgVXNlciIsImVtYWlsIjoiY3JlYXRvckBleGFtcGxlLmNvbSJ9"
+        val profile = parseOidcUserProfileFromIdToken("header.$payload.sig")
+        assertEquals(
+            OidcUserProfile(
+                username = "creator",
+                displayName = "Creator User",
+                email = "creator@example.com"
+            ),
+            profile
+        )
+        assertNull(parseOidcUserProfileFromIdToken("not-a-jwt"))
+        assertNull(parseOidcUserProfileFromIdToken(null))
+    }
+
+    @Test
+    fun profileNotFoundAutoRegistersFromOidcUserInfoAndPrefillsOnConflict() {
+        val projectId = Uuid.generateV7()
+        val oidcProfile = OidcUserProfile(
+            username = "Creator",
+            displayName = "Creator User",
+            email = "creator@example.com"
+        )
+        val autoApi = FakeProjectApi().apply {
+            profileNotFound = true
+            projects += project(projectId)
+        }
+        val oauth = FakeOAuthClient(userProfile = oidcProfile)
+        val autoViewModel = ProjectWorkspaceViewModel(autoApi, oauthClient = oauth)
+        autoViewModel.onEvent(ProjectWorkspaceEvent.SignInWithOAuth(SERVICE_URL))
+
+        assertEquals(WorkspacePhase.PROJECT, autoViewModel.state.value.phase)
+        assertEquals("creator", autoViewModel.state.value.profile?.username)
+        assertEquals("Creator User", autoViewModel.state.value.profile?.displayName)
+
+        val conflictApi = FakeProjectApi().apply {
+            profileNotFound = true
+            failRegisterWithConflict = true
+        }
+        val fallbackViewModel = ProjectWorkspaceViewModel(conflictApi, oauthClient = oauth)
+        fallbackViewModel.onEvent(ProjectWorkspaceEvent.SignInWithOAuth(SERVICE_URL))
+
+        assertEquals(WorkspacePhase.REGISTRATION, fallbackViewModel.state.value.phase)
+        assertEquals("creator", fallbackViewModel.state.value.defaultUsername)
+        assertEquals("Creator User", fallbackViewModel.state.value.defaultDisplayName)
+    }
+
+    @Test
     fun tabAndThemeEventsUpdateWorkspaceState() {
         val viewModel = ProjectWorkspaceViewModel(FakeProjectApi())
 
@@ -577,7 +628,8 @@ class ProjectWorkspaceViewModelTest {
 
     private class FakeOAuthClient(
         private val restoredToken: String? = null,
-        private val signInResult: Result<String> = Result.success(TOKEN)
+        private val signInResult: Result<String> = Result.success(TOKEN),
+        private val userProfile: OidcUserProfile? = null
     ) : OAuthClient {
         private val _sessionState = MutableStateFlow<OAuthSessionState>(OAuthSessionState.SignedOut)
         override val sessionState: StateFlow<OAuthSessionState> = _sessionState.asStateFlow()
@@ -588,6 +640,8 @@ class ProjectWorkspaceViewModelTest {
         override suspend fun signIn(): Result<String> = signInResult
 
         override suspend fun getFreshAccessToken(): String? = restoredToken
+
+        override suspend fun currentUserProfile(): OidcUserProfile? = userProfile
 
         override suspend fun signOut() {
             signedOutCalled = true
@@ -606,6 +660,7 @@ class ProjectWorkspaceViewModelTest {
         var failMemberLoad = false
         var failWithUnauthorized = false
         var profileNotFound = false
+        var failRegisterWithConflict = false
         var lastExpenseProjectId: Uuid? = null
         var lastExpensePayload: CreateExpensePayload? = null
         var lastProjectCategories: List<String> = emptyList()
@@ -634,8 +689,10 @@ class ProjectWorkspaceViewModelTest {
             baseUrl: String,
             username: String,
             displayName: String
-        ) =
-            USER.copy(username = username, displayName = displayName)
+        ): ProjectUser {
+            if (failRegisterWithConflict) throw ApiException(409, "Username taken")
+            return USER.copy(username = username, displayName = displayName)
+        }
 
         override suspend fun getProjects(baseUrl: String): MyProjectsResponse {
             if (failWithUnauthorized) throw ApiException(401, "Unauthorized")

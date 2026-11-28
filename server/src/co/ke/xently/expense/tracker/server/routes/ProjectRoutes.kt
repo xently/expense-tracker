@@ -97,12 +97,35 @@ fun Route.projectRoutes(projectRepository: ProjectRepository) {
                     HttpStatusCode.Unauthorized,
                     mapOf("error" to "Unauthorized")
                 )
-            val profile = projectRepository.getUserById(userId = user.id)
-                ?: return@get call.respond(
-                    HttpStatusCode.NotFound,
-                    mapOf("error" to "Profile not registered")
+            val existing = projectRepository.getUserById(userId = user.id)
+            if (existing != null) {
+                return@get call.respond(existing)
+            }
+            val defaultUsername = user.preferredUsername?.trim()?.lowercase()
+            val defaultDisplayName = user.displayName?.trim()
+            if (
+                defaultUsername != null &&
+                defaultUsername.matches(Regex("[a-z0-9_][a-z0-9_-]{2,31}")) &&
+                !defaultDisplayName.isNullOrBlank()
+            ) {
+                val registration = projectRepository.registerUser(
+                    ProjectUser(
+                        id = user.id,
+                        username = defaultUsername,
+                        displayName = defaultDisplayName,
+                        email = user.email
+                    )
                 )
-            call.respond(profile)
+                if (registration.status == RegistrationStatus.CREATED ||
+                    registration.status == RegistrationStatus.ALREADY_REGISTERED
+                ) {
+                    return@get call.respond(registration.user!!)
+                }
+            }
+            call.respond(
+                HttpStatusCode.NotFound,
+                mapOf("error" to "Profile not registered")
+            )
         }
 
         get("/me/projects") {
@@ -601,7 +624,9 @@ fun Route.projectRoutes(projectRepository: ProjectRepository) {
 
 private data class OidcUser(
     val id: Uuid,
-    val email: String
+    val email: String,
+    val preferredUsername: String? = null,
+    val displayName: String? = null
 )
 
 private fun ApplicationCall.authenticatedUser(): OidcUser? {
@@ -609,8 +634,22 @@ private fun ApplicationCall.authenticatedUser(): OidcUser? {
     val subject = token.claims.subject?.takeIf { it.isNotBlank() } ?: return null
     val userId = Uuid.parseOrNull(subject)
         ?: deterministicUuidFromSubject(subject)
-    val email = token.userInfo?.email.orEmpty()
-    return OidcUser(id = userId, email = email)
+    val userInfo = token.userInfo
+    val email = userInfo?.email?.takeIf { it.isNotBlank() }.orEmpty()
+    val preferredUsername = userInfo?.preferredUsername?.takeIf { it.isNotBlank() }
+        ?: email.substringBefore('@').takeIf { it.isNotBlank() }
+    val displayName = userInfo?.name?.takeIf { it.isNotBlank() }
+        ?: listOfNotNull(
+            userInfo?.givenName?.takeIf { it.isNotBlank() },
+            userInfo?.familyName?.takeIf { it.isNotBlank() }
+        ).joinToString(" ").takeIf { it.isNotBlank() }
+        ?: preferredUsername
+    return OidcUser(
+        id = userId,
+        email = email,
+        preferredUsername = preferredUsername,
+        displayName = displayName
+    )
 }
 
 private fun deterministicUuidFromSubject(subject: String): Uuid {

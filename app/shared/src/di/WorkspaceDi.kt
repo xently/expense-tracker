@@ -16,11 +16,13 @@ import co.ke.xently.expense.tracker.data.createWorkspaceCache
 import co.ke.xently.expense.tracker.viewmodel.ProjectWorkspaceViewModel
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.get
-import org.koin.core.context.startKoin
+import org.koin.core.module.Module
 import org.koin.dsl.KoinAppDeclaration
 import org.koin.dsl.module
 import org.koin.mp.KoinPlatformTools
 import kotlin.reflect.KClass
+
+internal expect fun startPlatformKoin(workspaceModule: Module, appDeclaration: KoinAppDeclaration)
 
 private val workspaceModule = module {
     single<AuthTokenStore> { createAuthTokenStore() }
@@ -39,10 +41,7 @@ private val workspaceModule = module {
 
 fun initKoin(appDeclaration: KoinAppDeclaration = {}) {
     if (KoinPlatformTools.defaultContext().getOrNull() != null) return
-    startKoin {
-        appDeclaration()
-        modules(workspaceModule)
-    }
+    startPlatformKoin(workspaceModule, appDeclaration)
 }
 
 internal object WorkspaceDi : KoinComponent {

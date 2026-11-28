@@ -89,6 +89,8 @@ data class ProjectWorkspaceState(
     val apiBaseUrl: String = "",
     val accessToken: String = "",
     val profile: ProjectUser? = null,
+    val defaultUsername: String = "",
+    val defaultDisplayName: String = "",
     val projects: List<Project> = emptyList(),
     val selectedProjectId: Uuid? = null,
     val memberships: List<Pair<ProjectMembership, ProjectUser>> = emptyList(),
@@ -339,7 +341,30 @@ class ProjectWorkspaceViewModel(
             loadWorkspace()
         } catch (failure: ApiException) {
             if (failure.statusCode == 404) {
-                _state.update { it.copy(phase = WorkspacePhase.REGISTRATION) }
+                val oidcProfile = oauthClient?.currentUserProfile()
+                val defaultUsername = oidcProfile?.username?.trim()?.lowercase().orEmpty()
+                val defaultDisplayName = oidcProfile?.displayName?.trim().orEmpty()
+                if (defaultUsername.isNotBlank() && defaultDisplayName.isNotBlank()) {
+                    val autoRegistered = try {
+                        api.register(base, defaultUsername, defaultDisplayName)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: ApiException) {
+                        null
+                    }
+                    if (autoRegistered != null) {
+                        _state.update { it.copy(profile = autoRegistered) }
+                        loadWorkspace()
+                        return
+                    }
+                }
+                _state.update {
+                    it.copy(
+                        phase = WorkspacePhase.REGISTRATION,
+                        defaultUsername = defaultUsername,
+                        defaultDisplayName = defaultDisplayName
+                    )
+                }
             } else {
                 throw failure
             }
