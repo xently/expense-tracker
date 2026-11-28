@@ -13,16 +13,15 @@ import co.ke.xently.expense.tracker.model.ProjectUser
 import co.ke.xently.expense.tracker.model.RegistrationRequest
 import co.ke.xently.expense.tracker.model.RespondToInvitationRequest
 import co.ke.xently.expense.tracker.model.TranchePayment
-import co.ke.xently.expense.tracker.server.auth.AuthTokenVerifier
-import co.ke.xently.expense.tracker.server.auth.AuthenticatedUser
 import co.ke.xently.expense.tracker.server.repository.InvitationResponseStatus
 import co.ke.xently.expense.tracker.server.repository.InviteStatus
 import co.ke.xently.expense.tracker.server.repository.ProjectRepository
 import co.ke.xently.expense.tracker.server.repository.RegistrationStatus
 import co.ke.xently.expense.tracker.server.repository.normalizeExpenseCategories
-import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.ApplicationCall
+import io.ktor.server.auth.oidc.OidcToken
+import io.ktor.server.auth.principal
 import io.ktor.server.request.receive
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
@@ -37,6 +36,7 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.parseOrNull
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.Serializable
+import java.security.MessageDigest
 import kotlin.time.Clock
 import kotlin.uuid.Uuid
 
@@ -52,13 +52,10 @@ data class ProjectRevenueSplitRequest(
     val harvestOperationsExpenses: Double
 )
 
-fun Route.projectRoutes(
-    projectRepository: ProjectRepository,
-    authTokenVerifier: AuthTokenVerifier
-) {
+fun Route.projectRoutes(projectRepository: ProjectRepository) {
     route("/api/v1") {
         post("/me/profile") {
-            val authenticatedUser = call.authenticatedUser(authTokenVerifier)
+            val authenticatedUser = call.authenticatedUser()
                 ?: return@post call.respond(
                     HttpStatusCode.Unauthorized,
                     mapOf("error" to "Unauthorized")
@@ -95,7 +92,7 @@ fun Route.projectRoutes(
         }
 
         get("/me/profile") {
-            val user = call.authenticatedUser(authTokenVerifier)
+            val user = call.authenticatedUser()
                 ?: return@get call.respond(
                     HttpStatusCode.Unauthorized,
                     mapOf("error" to "Unauthorized")
@@ -109,7 +106,7 @@ fun Route.projectRoutes(
         }
 
         get("/me/projects") {
-            val user = call.authenticatedUser(authTokenVerifier)
+            val user = call.authenticatedUser()
                 ?: return@get call.respond(
                     HttpStatusCode.Unauthorized,
                     mapOf("error" to "Unauthorized")
@@ -124,7 +121,7 @@ fun Route.projectRoutes(
         }
 
         get("/me/invitations") {
-            val user = call.authenticatedUser(authTokenVerifier)
+            val user = call.authenticatedUser()
                 ?: return@get call.respond(
                     HttpStatusCode.Unauthorized,
                     mapOf("error" to "Unauthorized")
@@ -133,7 +130,7 @@ fun Route.projectRoutes(
         }
 
         post("/projects") {
-            val user = call.authenticatedUser(authTokenVerifier)
+            val user = call.authenticatedUser()
                 ?: return@post call.respond(
                     HttpStatusCode.Unauthorized,
                     mapOf("error" to "Unauthorized")
@@ -170,7 +167,7 @@ fun Route.projectRoutes(
         }
 
         get("/projects/{projectId}") {
-            val user = call.authenticatedUser(authTokenVerifier)
+            val user = call.authenticatedUser()
                 ?: return@get call.respond(
                     HttpStatusCode.Unauthorized,
                     mapOf("error" to "Unauthorized")
@@ -191,7 +188,7 @@ fun Route.projectRoutes(
         }
 
         get("/projects/{projectId}/members") {
-            val user = call.authenticatedUser(authTokenVerifier)
+            val user = call.authenticatedUser()
                 ?: return@get call.respond(
                     HttpStatusCode.Unauthorized,
                     mapOf("error" to "Unauthorized")
@@ -214,7 +211,7 @@ fun Route.projectRoutes(
         }
 
         post("/projects/{projectId}/invitations") {
-            val user = call.authenticatedUser(authTokenVerifier)
+            val user = call.authenticatedUser()
                 ?: return@post call.respond(
                     HttpStatusCode.Unauthorized,
                     mapOf("error" to "Unauthorized")
@@ -271,7 +268,7 @@ fun Route.projectRoutes(
         }
 
         post("/invitations/{invitationId}/respond") {
-            val user = call.authenticatedUser(authTokenVerifier)
+            val user = call.authenticatedUser()
                 ?: return@post call.respond(
                     HttpStatusCode.Unauthorized,
                     mapOf("error" to "Unauthorized")
@@ -311,7 +308,7 @@ fun Route.projectRoutes(
         }
 
         get("/projects/{projectId}/expenses") {
-            val user = call.authenticatedUser(authTokenVerifier)
+            val user = call.authenticatedUser()
                 ?: return@get call.respond(
                     HttpStatusCode.Unauthorized,
                     mapOf("error" to "Unauthorized")
@@ -332,7 +329,7 @@ fun Route.projectRoutes(
         }
 
         post("/projects/{projectId}/expenses") {
-            val user = call.authenticatedUser(verifier = authTokenVerifier)
+            val user = call.authenticatedUser()
                 ?: return@post call.respond(
                     HttpStatusCode.Unauthorized,
                     mapOf("error" to "Unauthorized")
@@ -420,7 +417,7 @@ fun Route.projectRoutes(
         }
 
         delete("/projects/{projectId}/expenses/{expenseId}") {
-            val user = call.authenticatedUser(authTokenVerifier)
+            val user = call.authenticatedUser()
                 ?: return@delete call.respond(
                     HttpStatusCode.Unauthorized,
                     mapOf("error" to "Unauthorized")
@@ -445,7 +442,7 @@ fun Route.projectRoutes(
         }
 
         get("/projects/{projectId}/tranches") {
-            val user = call.authenticatedUser(authTokenVerifier)
+            val user = call.authenticatedUser()
                 ?: return@get call.respond(
                     HttpStatusCode.Unauthorized,
                     mapOf("error" to "Unauthorized")
@@ -464,7 +461,7 @@ fun Route.projectRoutes(
         }
 
         post("/projects/{projectId}/tranches") {
-            val user = call.authenticatedUser(authTokenVerifier)
+            val user = call.authenticatedUser()
                 ?: return@post call.respond(
                     HttpStatusCode.Unauthorized,
                     mapOf("error" to "Unauthorized")
@@ -510,7 +507,7 @@ fun Route.projectRoutes(
         }
 
         get("/projects/{projectId}/dashboard") {
-            val user = call.authenticatedUser(authTokenVerifier)
+            val user = call.authenticatedUser()
                 ?: return@get call.respond(
                     HttpStatusCode.Unauthorized,
                     mapOf("error" to "Unauthorized")
@@ -547,7 +544,7 @@ fun Route.projectRoutes(
         }
 
         post("/projects/{projectId}/revenue-split") {
-            val user = call.authenticatedUser(authTokenVerifier)
+            val user = call.authenticatedUser()
                 ?: return@post call.respond(
                     HttpStatusCode.Unauthorized,
                     mapOf("error" to "Unauthorized")
@@ -602,13 +599,24 @@ fun Route.projectRoutes(
     }
 }
 
-private suspend fun ApplicationCall.authenticatedUser(verifier: AuthTokenVerifier): AuthenticatedUser? {
-    val authorization = request.headers[HttpHeaders.Authorization] ?: return null
-    val parts = authorization.split(' ', limit = 2)
-    if (parts.size != 2 || !parts[0].equals(
-            "Bearer",
-            ignoreCase = true
-        ) || parts[1].isBlank()
-    ) return null
-    return verifier.verify(parts[1])
+private data class OidcUser(
+    val id: Uuid,
+    val email: String
+)
+
+private fun ApplicationCall.authenticatedUser(): OidcUser? {
+    val token = principal<OidcToken.Access>() ?: return null
+    val subject = token.claims.subject?.takeIf { it.isNotBlank() } ?: return null
+    val userId = Uuid.parseOrNull(subject)
+        ?: deterministicUuidFromSubject(subject)
+    val email = token.userInfo?.email.orEmpty()
+    return OidcUser(id = userId, email = email)
+}
+
+private fun deterministicUuidFromSubject(subject: String): Uuid {
+    val digest = MessageDigest.getInstance("SHA-256").digest("oidc:$subject".toByteArray())
+    val bytes = digest.copyOf(16)
+    bytes[6] = ((bytes[6].toInt() and 0x0f) or 0x50).toByte()
+    bytes[8] = ((bytes[8].toInt() and 0x3f) or 0x80).toByte()
+    return Uuid.fromByteArray(bytes)
 }

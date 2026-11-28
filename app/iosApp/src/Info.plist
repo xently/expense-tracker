@@ -37,5 +37,18 @@
         </array>
         <key>CADisableMinimumFrameDurationOnPhone</key>
         <true />
+        <key>CFBundleURLTypes</key>
+        <array>
+            <dict>
+                <key>CFBundleTypeRole</key>
+                <string>Editor</string>
+                <key>CFBundleURLName</key>
+                <string>co.ke.xently.expense.tracker</string>
+                <key>CFBundleURLSchemes</key>
+                <array>
+                    <string>co.ke.xently.expense.tracker</string>
+                </array>
+            </dict>
+        </array>
     </dict>
 </plist>

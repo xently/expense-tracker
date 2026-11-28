@@ -1,0 +1,239 @@
+package co.ke.xently.expense.tracker.auth
+
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
+
+private const val TOKEN_STORAGE_KEY = "xently_appauth_access_token"
+private const val REFRESH_STORAGE_KEY = "xently_appauth_refresh_token"
+private const val ISSUER_STORAGE_KEY = "xently_appauth_issuer"
+private const val CLIENT_ID_STORAGE_KEY = "xently_appauth_client_id"
+
+@JsFun("() => window.location.origin + window.location.pathname")
+private external fun currentRedirectUri(): String
+
+@JsFun("(key) => window.localStorage.getItem(key)")
+private external fun getLocalStorageItem(key: String): String?
+
+@JsFun("(key, value) => window.localStorage.setItem(key, value)")
+private external fun setLocalStorageItem(key: String, value: String)
+
+@JsFun("(key) => window.localStorage.removeItem(key)")
+private external fun removeLocalStorageItem(key: String)
+
+@JsFun("() => window.location.search.includes('code=') && window.location.search.includes('state=')")
+private external fun hasAuthorizationCodeCallback(): Boolean
+
+@JsFun(
+    // language=JS
+    """(issuer, clientId, redirectUri, scope, onError) => {
+        const AppAuth = window.AppAuth;
+        if (!AppAuth) {
+            onError('AppAuth-JS (@openid/appauth) is not loaded');
+            return;
+        }
+        const requestor = new AppAuth.FetchRequestor();
+        AppAuth.AuthorizationServiceConfiguration.fetchFromIssuer(issuer, requestor)
+            .then(config => {
+                const handler = new AppAuth.RedirectRequestHandler(
+                    new AppAuth.LocalStorageBackend(),
+                    new AppAuth.BasicQueryStringUtils(),
+                    window.location
+                );
+                const request = new AppAuth.AuthorizationRequest({
+                    client_id: clientId,
+                    redirect_uri: redirectUri,
+                    scope: scope,
+                    response_type: AppAuth.AuthorizationRequest.RESPONSE_TYPE_CODE,
+                    state: undefined,
+                    extras: undefined
+                });
+                handler.performAuthorizationRequest(config, request);
+            })
+            .catch(err => onError(err && err.message ? err.message : String(err)));
+    }"""
+)
+private external fun jsPerformAppAuthRedirect(
+    issuer: String,
+    clientId: String,
+    redirectUri: String,
+    scope: String,
+    onError: (String) -> Unit
+)
+
+@JsFun(
+    // language=JS
+    """(issuer, clientId, redirectUri, onResult) => {
+        const AppAuth = window.AppAuth;
+        if (!AppAuth) {
+            onResult(null, null, 'AppAuth-JS (@openid/appauth) is not loaded');
+            return;
+        }
+        const requestor = new AppAuth.FetchRequestor();
+        const handler = new AppAuth.RedirectRequestHandler(
+            new AppAuth.LocalStorageBackend(),
+            new AppAuth.BasicQueryStringUtils(),
+            window.location
+        );
+        const notifier = new AppAuth.AuthorizationNotifier();
+        handler.setAuthorizationNotifier(notifier);
+        notifier.setAuthorizationListener((request, response, error) => {
+            if (error || !response) {
+                onResult(null, null, error ? (error.errorDescription || error.error) : 'Authorization failed');
+                return;
+            }
+            AppAuth.AuthorizationServiceConfiguration.fetchFromIssuer(issuer, requestor)
+                .then(config => {
+                    const tokenHandler = new AppAuth.BaseTokenRequestHandler(requestor);
+                    const extras = request.internal && request.internal.code_verifier
+                        ? { code_verifier: request.internal.code_verifier }
+                        : undefined;
+                    const tokenRequest = new AppAuth.TokenRequest({
+                        client_id: clientId,
+                        redirect_uri: redirectUri,
+                        grant_type: AppAuth.GRANT_TYPE_AUTHORIZATION_CODE,
+                        code: response.code,
+                        refresh_token: undefined,
+                        extras: extras
+                    });
+                    return tokenHandler.performTokenRequest(config, tokenRequest);
+                })
+                .then(tokenResponse => {
+                    window.history.replaceState({}, document.title, window.location.pathname);
+                    onResult(tokenResponse.accessToken || null, tokenResponse.refreshToken || null, null);
+                })
+                .catch(err => onResult(null, null, err && err.message ? err.message : String(err)));
+        });
+        handler.completeAuthorizationRequestIfPossible()
+            .catch(err => onResult(null, null, err && err.message ? err.message : String(err)));
+    }"""
+)
+private external fun jsCompleteAppAuthRedirect(
+    issuer: String,
+    clientId: String,
+    redirectUri: String,
+    onResult: (accessToken: String?, refreshToken: String?, error: String?) -> Unit
+)
+
+@JsFun(
+    // language=JS
+    """(issuer, clientId, redirectUri, refreshToken, onResult) => {
+        const AppAuth = window.AppAuth;
+        if (!AppAuth) {
+            onResult(null, null, 'AppAuth-JS (@openid/appauth) is not loaded');
+            return;
+        }
+        const requestor = new AppAuth.FetchRequestor();
+        AppAuth.AuthorizationServiceConfiguration.fetchFromIssuer(issuer, requestor)
+            .then(config => {
+                const tokenHandler = new AppAuth.BaseTokenRequestHandler(requestor);
+                const tokenRequest = new AppAuth.TokenRequest({
+                    client_id: clientId,
+                    redirect_uri: redirectUri,
+                    grant_type: AppAuth.GRANT_TYPE_REFRESH_TOKEN,
+                    code: undefined,
+                    refresh_token: refreshToken,
+                    extras: undefined
+                });
+                return tokenHandler.performTokenRequest(config, tokenRequest);
+            })
+            .then(tokenResponse => {
+                onResult(tokenResponse.accessToken || null, tokenResponse.refreshToken || null, null);
+            })
+            .catch(err => onResult(null, null, err && err.message ? err.message : String(err)));
+    }"""
+)
+private external fun jsRefreshAppAuthToken(
+    issuer: String,
+    clientId: String,
+    redirectUri: String,
+    refreshToken: String,
+    onResult: (accessToken: String?, refreshToken: String?, error: String?) -> Unit
+)
+
+actual fun createOAuthClient(config: OAuthConfig): OAuthClient = WebAppAuthClient(config)
+
+private class WebAppAuthClient(
+    private val config: OAuthConfig
+) : OAuthClient {
+    private val _sessionState = MutableStateFlow<OAuthSessionState>(OAuthSessionState.SignedOut)
+    override val sessionState: StateFlow<OAuthSessionState> = _sessionState.asStateFlow()
+
+    override suspend fun restoreSession(): String? {
+        if (hasAuthorizationCodeCallback()) {
+            val issuer = getLocalStorageItem(ISSUER_STORAGE_KEY) ?: config.issuer
+            val clientId = getLocalStorageItem(CLIENT_ID_STORAGE_KEY) ?: config.clientId
+            val completed = suspendCancellableCoroutine { cont ->
+                jsCompleteAppAuthRedirect(issuer, clientId, currentRedirectUri()) { access, refresh, _ ->
+                    if (!access.isNullOrBlank()) {
+                        setLocalStorageItem(TOKEN_STORAGE_KEY, access)
+                        if (!refresh.isNullOrBlank()) setLocalStorageItem(REFRESH_STORAGE_KEY, refresh)
+                    }
+                    cont.resume(access?.takeIf { it.isNotBlank() })
+                }
+            }
+            if (completed != null) {
+                _sessionState.value = OAuthSessionState.SignedIn(completed)
+                return completed
+            }
+        }
+
+        val existing = getLocalStorageItem(TOKEN_STORAGE_KEY)?.takeIf { it.isNotBlank() }
+        _sessionState.value = if (existing != null) {
+            OAuthSessionState.SignedIn(existing)
+        } else {
+            OAuthSessionState.SignedOut
+        }
+        return existing
+    }
+
+    override suspend fun signIn(): Result<String> {
+        _sessionState.value = OAuthSessionState.SigningIn
+        setLocalStorageItem(ISSUER_STORAGE_KEY, config.issuer)
+        setLocalStorageItem(CLIENT_ID_STORAGE_KEY, config.clientId)
+        val scope = config.scopes.joinToString(" ")
+        return suspendCancellableCoroutine { cont ->
+            jsPerformAppAuthRedirect(
+                issuer = config.issuer,
+                clientId = config.clientId,
+                redirectUri = currentRedirectUri(),
+                scope = scope
+            ) { error ->
+                _sessionState.value = OAuthSessionState.Error(error)
+                if (cont.isActive) cont.resume(Result.failure(IllegalStateException(error)))
+            }
+        }
+    }
+
+    override suspend fun getFreshAccessToken(): String? {
+        val refreshToken = getLocalStorageItem(REFRESH_STORAGE_KEY)?.takeIf { it.isNotBlank() }
+            ?: return getLocalStorageItem(TOKEN_STORAGE_KEY)?.takeIf { it.isNotBlank() }
+        return suspendCancellableCoroutine { cont ->
+            jsRefreshAppAuthToken(
+                issuer = config.issuer,
+                clientId = config.clientId,
+                redirectUri = currentRedirectUri(),
+                refreshToken = refreshToken
+            ) { access, newRefresh, _ ->
+                if (!access.isNullOrBlank()) {
+                    setLocalStorageItem(TOKEN_STORAGE_KEY, access)
+                    if (!newRefresh.isNullOrBlank()) {
+                        setLocalStorageItem(REFRESH_STORAGE_KEY, newRefresh)
+                    }
+                    _sessionState.value = OAuthSessionState.SignedIn(access)
+                }
+                cont.resume(access?.takeIf { it.isNotBlank() })
+            }
+        }
+    }
+
+    override suspend fun signOut() {
+        removeLocalStorageItem(TOKEN_STORAGE_KEY)
+        removeLocalStorageItem(REFRESH_STORAGE_KEY)
+        removeLocalStorageItem(ISSUER_STORAGE_KEY)
+        removeLocalStorageItem(CLIENT_ID_STORAGE_KEY)
+        _sessionState.value = OAuthSessionState.SignedOut
+    }
+}

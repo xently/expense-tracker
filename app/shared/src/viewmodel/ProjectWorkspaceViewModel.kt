@@ -2,6 +2,7 @@ package co.ke.xently.expense.tracker.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import co.ke.xently.expense.tracker.auth.OAuthClient
 import co.ke.xently.expense.tracker.calculator.LedgerCalculator
 import co.ke.xently.expense.tracker.calculator.RevenueSplitCalculator
 import co.ke.xently.expense.tracker.data.ApiException
@@ -127,6 +128,8 @@ data class ProjectWorkspaceState(
 
 sealed interface ProjectWorkspaceEvent {
     data class Connect(val apiBaseUrl: String, val accessToken: String) : ProjectWorkspaceEvent
+    data class SignInWithOAuth(val apiBaseUrl: String) : ProjectWorkspaceEvent
+    data class RestoreOAuthSession(val apiBaseUrl: String) : ProjectWorkspaceEvent
     data class Register(val username: String, val displayName: String) : ProjectWorkspaceEvent
     data class CreateProject(
         val name: String,
@@ -176,7 +179,8 @@ sealed interface ProjectWorkspaceEvent {
 class ProjectWorkspaceViewModel(
     private val api: ProjectApi,
     private val cache: WorkspaceCache = InMemoryWorkspaceCache(),
-    private val themePreferenceStore: ThemePreferenceStore? = null
+    private val themePreferenceStore: ThemePreferenceStore? = null,
+    private val oauthClient: OAuthClient? = null
 ) : ViewModel() {
     private val _state = MutableStateFlow(ProjectWorkspaceState())
     val state: StateFlow<ProjectWorkspaceState> = _state.asStateFlow()
@@ -197,6 +201,9 @@ class ProjectWorkspaceViewModel(
                 apiBaseUrl = event.apiBaseUrl,
                 accessToken = event.accessToken
             )
+
+            is ProjectWorkspaceEvent.SignInWithOAuth -> signInWithOAuth(event.apiBaseUrl)
+            is ProjectWorkspaceEvent.RestoreOAuthSession -> restoreOAuthSession(event.apiBaseUrl)
 
             is ProjectWorkspaceEvent.Register -> register(
                 username = event.username,
@@ -262,8 +269,33 @@ class ProjectWorkspaceViewModel(
                 )
             }
 
-            ProjectWorkspaceEvent.Disconnect -> _state.value =
-                ProjectWorkspaceState(themePreference = _state.value.themePreference)
+            ProjectWorkspaceEvent.Disconnect -> {
+                viewModelScope.launch { oauthClient?.signOut() }
+                _state.value =
+                    ProjectWorkspaceState(themePreference = _state.value.themePreference)
+            }
+        }
+    }
+
+    private fun signInWithOAuth(apiBaseUrl: String) {
+        val client = oauthClient ?: run {
+            _state.update { it.copy(error = WorkspaceIssue.CredentialsRequired) }
+            return
+        }
+        launchRequest {
+            val token = client.signIn().getOrElse {
+                _state.update { it.copy(error = WorkspaceIssue.CredentialsRequired) }
+                return@launchRequest
+            }
+            connect(apiBaseUrl = apiBaseUrl, accessToken = token)
+        }
+    }
+
+    private fun restoreOAuthSession(apiBaseUrl: String) {
+        val client = oauthClient ?: return
+        viewModelScope.launch {
+            val token = client.restoreSession() ?: return@launch
+            connect(apiBaseUrl = apiBaseUrl, accessToken = token)
         }
     }
 

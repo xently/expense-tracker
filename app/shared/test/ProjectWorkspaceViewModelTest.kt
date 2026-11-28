@@ -1,6 +1,8 @@
 package co.ke.xently.expense.tracker
 
 import androidx.lifecycle.ViewModelStore
+import co.ke.xently.expense.tracker.auth.OAuthClient
+import co.ke.xently.expense.tracker.auth.OAuthSessionState
 import co.ke.xently.expense.tracker.data.ApiException
 import co.ke.xently.expense.tracker.data.CachedProjectMember
 import co.ke.xently.expense.tracker.data.CachedProjectSnapshot
@@ -32,6 +34,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -56,6 +61,49 @@ class ProjectWorkspaceViewModelTest {
     @AfterTest
     fun resetMainDispatcher() {
         Dispatchers.resetMain()
+    }
+
+    @Test
+    fun oauthSignInRestoreAndDisconnectManageWorkspaceSession() {
+        val projectId = Uuid.generateV7()
+        val api = FakeProjectApi().apply { projects += project(projectId) }
+        val oauth = FakeOAuthClient(
+            restoredToken = null,
+            signInResult = Result.success("oauth-access-token")
+        )
+        val viewModel = ProjectWorkspaceViewModel(api, oauthClient = oauth)
+
+        viewModel.onEvent(ProjectWorkspaceEvent.RestoreOAuthSession(SERVICE_URL))
+        assertEquals(WorkspacePhase.CREDENTIALS, viewModel.state.value.phase)
+
+        viewModel.onEvent(ProjectWorkspaceEvent.SignInWithOAuth(SERVICE_URL))
+        assertEquals(WorkspacePhase.PROJECT, viewModel.state.value.phase)
+        assertEquals("oauth-access-token", viewModel.state.value.accessToken)
+        assertEquals(projectId, viewModel.state.value.selectedProjectId)
+
+        viewModel.onEvent(ProjectWorkspaceEvent.Disconnect)
+        assertTrue(oauth.signedOutCalled)
+        assertEquals(WorkspacePhase.CREDENTIALS, viewModel.state.value.phase)
+        assertEquals("", viewModel.state.value.accessToken)
+    }
+
+    @Test
+    fun oauthSessionRestoreConnectsAutomaticallyAndFailureReportsCredentialsError() {
+        val projectId = Uuid.generateV7()
+        val api = FakeProjectApi().apply { projects += project(projectId) }
+        val restoredClient = FakeOAuthClient(restoredToken = "restored-jwt")
+        val restoredViewModel = ProjectWorkspaceViewModel(api, oauthClient = restoredClient)
+        restoredViewModel.onEvent(ProjectWorkspaceEvent.RestoreOAuthSession(SERVICE_URL))
+        assertEquals(WorkspacePhase.PROJECT, restoredViewModel.state.value.phase)
+        assertEquals("restored-jwt", restoredViewModel.state.value.accessToken)
+
+        val failingClient = FakeOAuthClient(
+            signInResult = Result.failure(IllegalStateException("Cancelled"))
+        )
+        val failingViewModel = ProjectWorkspaceViewModel(api, oauthClient = failingClient)
+        failingViewModel.onEvent(ProjectWorkspaceEvent.SignInWithOAuth(SERVICE_URL))
+        assertEquals(WorkspacePhase.CREDENTIALS, failingViewModel.state.value.phase)
+        assertEquals(WorkspaceIssue.CredentialsRequired, failingViewModel.state.value.error)
     }
 
     @Test
@@ -502,6 +550,26 @@ class ProjectWorkspaceViewModelTest {
             co.ke.xently.expense.tracker.viewmodel.ThemePreference.DARK,
             viewModel.state.value.themePreference
         )
+    }
+
+    private class FakeOAuthClient(
+        private val restoredToken: String? = null,
+        private val signInResult: Result<String> = Result.success(TOKEN)
+    ) : OAuthClient {
+        private val _sessionState = MutableStateFlow<OAuthSessionState>(OAuthSessionState.SignedOut)
+        override val sessionState: StateFlow<OAuthSessionState> = _sessionState.asStateFlow()
+        var signedOutCalled = false
+
+        override suspend fun restoreSession(): String? = restoredToken
+
+        override suspend fun signIn(): Result<String> = signInResult
+
+        override suspend fun getFreshAccessToken(): String? = restoredToken
+
+        override suspend fun signOut() {
+            signedOutCalled = true
+            _sessionState.value = OAuthSessionState.SignedOut
+        }
     }
 
     private class FakeProjectApi : ProjectApi {

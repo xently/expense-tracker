@@ -1,6 +1,9 @@
 <resources>
     <string name="app_name">Project Ledger</string>
     <string name="app_tagline">Shared project finances, kept in sync.</string>
+    <string name="sign_in_oauth">Sign in with OAuth2</string>
+    <string name="signing_in">Signing in…</string>
+    <string name="oauth_sign_in_notice">Sign in with your Xently OAuth2 account to access your shared projects and expenses.</string>
     <string name="start_demo">Open demo workspace</string>
     <string name="demo_service_url">Development service: %1$s</string>
     <string name="demo_mode_notice">Explore the app with shared sample data. This public demo identity is only for local development; production sign-in is configured by the service operator.</string>
