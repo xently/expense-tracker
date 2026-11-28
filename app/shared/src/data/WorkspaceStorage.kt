@@ -198,11 +198,10 @@ class DataStoreAuthTokenStore(private val dataStore: DataStore<Preferences>) : A
 }
 
 class InMemoryAuthTokenStore(initialTokens: StoredAuthTokens? = null) : AuthTokenStore {
-    private val state = MutableStateFlow(initialTokens)
+    override val tokens: Flow<StoredAuthTokens?>
+        field = MutableStateFlow(initialTokens)
 
-    override val tokens: Flow<StoredAuthTokens?> = state
-
-    override suspend fun read(): StoredAuthTokens? = state.value
+    override suspend fun read(): StoredAuthTokens? = tokens.value
 
     override suspend fun save(accessToken: String, refreshToken: String?) {
         val normalizedAccess = accessToken.trim()
@@ -211,15 +210,15 @@ class InMemoryAuthTokenStore(initialTokens: StoredAuthTokens? = null) : AuthToke
             return
         }
         val normalizedRefresh = refreshToken?.trim()?.takeIf { it.isNotEmpty() }
-            ?: state.value?.refreshToken
-        state.value = StoredAuthTokens(
+            ?: tokens.value?.refreshToken
+        tokens.value = StoredAuthTokens(
             accessToken = normalizedAccess,
             refreshToken = normalizedRefresh
         )
     }
 
     override suspend fun clear() {
-        state.value = null
+        tokens.value = null
     }
 }
 

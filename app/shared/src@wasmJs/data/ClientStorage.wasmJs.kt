@@ -8,7 +8,7 @@ import androidx.datastore.preferences.core.PreferencesSerializer
 
 private var preferences: DataStore<Preferences>? = null
 
-actual fun defaultDemoServiceUrl(): String = "http://localhost:8081"
+actual fun defaultServiceUrl(): String = "http://localhost:8081"
 
 actual fun initializeClientStorage(platformContext: Any?) {
     preferences = DataStoreFactory.create(

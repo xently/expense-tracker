@@ -56,7 +56,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.savedstate.serialization.SavedStateConfiguration
-import co.ke.xently.expense.tracker.data.defaultDemoServiceUrl
 import co.ke.xently.expense.tracker.di.WorkspaceDi
 import co.ke.xently.expense.tracker.model.ComplianceStatus
 import co.ke.xently.expense.tracker.model.ExpenseCategory
@@ -176,7 +175,7 @@ fun App() {
         factory = remember { WorkspaceDi.viewModelFactory() }
     )
     LaunchedEffect(workspace) {
-        workspace.onEvent(ProjectWorkspaceEvent.RestoreOAuthSession(defaultDemoServiceUrl()))
+        workspace.onEvent(ProjectWorkspaceEvent.RestoreOAuthSession)
     }
     val state by workspace.state.collectAsState()
     ProjectAppContent(state, workspace::onEvent)

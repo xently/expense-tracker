@@ -7,7 +7,6 @@ ktor:
       - co.ke.xently.expense.tracker.server.ApplicationKt.mainModule
 app:
   projectRepository: postgres
-  demoMode: false
   enableLegacyFinanceRoutes: false
   firebaseProjectId: ""
   database:

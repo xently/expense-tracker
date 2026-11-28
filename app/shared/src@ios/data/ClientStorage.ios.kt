@@ -14,7 +14,7 @@ import platform.Foundation.NSUserDomainMask
 private var database: ProjectWorkspaceDatabase? = null
 private var preferences: DataStore<Preferences>? = null
 
-actual fun defaultDemoServiceUrl(): String = "http://127.0.0.1:8081"
+actual fun defaultServiceUrl(): String = "http://127.0.0.1:8081"
 
 @OptIn(ExperimentalForeignApi::class)
 actual fun initializeClientStorage(platformContext: Any?) {

@@ -12,7 +12,6 @@ import co.ke.xently.expense.tracker.data.requireAndroidPreferences
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.suspendCancellableCoroutine
 import net.openid.appauth.AuthState
@@ -86,8 +85,8 @@ private class AndroidAppAuthClient(
     private val authService: AuthorizationService,
     private val authLauncher: AndroidOAuthLauncher
 ) : OAuthClient {
-    private val _sessionState = MutableStateFlow<OAuthSessionState>(OAuthSessionState.SignedOut)
-    override val sessionState: StateFlow<OAuthSessionState> = _sessionState.asStateFlow()
+    override val sessionState: StateFlow<OAuthSessionState>
+        field = MutableStateFlow<OAuthSessionState>(OAuthSessionState.SignedOut)
 
     private suspend fun readAuthState(): AuthState {
         val raw = requireAndroidPreferences().data.first()[AUTH_STATE_KEY] ?: return AuthState()
@@ -105,7 +104,7 @@ private class AndroidAppAuthClient(
         val authState = readAuthState()
         if (!authState.isAuthorized) {
             val storedToken = tokenStore.read()?.accessToken
-            _sessionState.value = if (storedToken != null) {
+            sessionState.value = if (storedToken != null) {
                 OAuthSessionState.SignedIn(storedToken)
             } else {
                 OAuthSessionState.SignedOut
@@ -115,16 +114,16 @@ private class AndroidAppAuthClient(
         val token = refreshWithAuthState(authState, forceRefresh = false)
         if (token != null) {
             tokenStore.save(token, authState.refreshToken)
-            _sessionState.value = OAuthSessionState.SignedIn(token)
+            sessionState.value = OAuthSessionState.SignedIn(token)
         } else {
             tokenStore.clear()
-            _sessionState.value = OAuthSessionState.SignedOut
+            sessionState.value = OAuthSessionState.SignedOut
         }
         return token
     }
 
     override suspend fun signIn(): Result<String> {
-        _sessionState.value = OAuthSessionState.SigningIn
+        sessionState.value = OAuthSessionState.SigningIn
         return runCatching {
             val serviceConfig = fetchServiceConfig()
             val request = AuthorizationRequest.Builder(
@@ -170,10 +169,10 @@ private class AndroidAppAuthClient(
             val accessToken = tokenResponse.accessToken
                 ?: throw IllegalStateException("Missing access token in token response")
             tokenStore.save(accessToken, tokenResponse.refreshToken ?: authState.refreshToken)
-            _sessionState.value = OAuthSessionState.SignedIn(accessToken)
+            sessionState.value = OAuthSessionState.SignedIn(accessToken)
             accessToken
         }.onFailure { error ->
-            _sessionState.value = OAuthSessionState.Error(error.message ?: "Sign-in failed")
+            sessionState.value = OAuthSessionState.Error(error.message ?: "Sign-in failed")
         }
     }
 
@@ -181,16 +180,16 @@ private class AndroidAppAuthClient(
         val authState = readAuthState()
         if (!authState.isAuthorized) {
             tokenStore.clear()
-            _sessionState.value = OAuthSessionState.SignedOut
+            sessionState.value = OAuthSessionState.SignedOut
             return null
         }
         val token = refreshWithAuthState(authState, forceRefresh = true)
         if (token != null) {
             tokenStore.save(token, authState.refreshToken)
-            _sessionState.value = OAuthSessionState.SignedIn(token)
+            sessionState.value = OAuthSessionState.SignedIn(token)
         } else {
             tokenStore.clear()
-            _sessionState.value = OAuthSessionState.SignedOut
+            sessionState.value = OAuthSessionState.SignedOut
         }
         return token
     }
@@ -203,7 +202,7 @@ private class AndroidAppAuthClient(
     override suspend fun signOut() {
         writeAuthState(null)
         tokenStore.clear()
-        _sessionState.value = OAuthSessionState.SignedOut
+        sessionState.value = OAuthSessionState.SignedOut
     }
 
     private suspend fun fetchServiceConfig(): AuthorizationServiceConfiguration =

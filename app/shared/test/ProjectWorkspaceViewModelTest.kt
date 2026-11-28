@@ -40,7 +40,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -77,10 +76,10 @@ class ProjectWorkspaceViewModelTest {
         )
         val viewModel = ProjectWorkspaceViewModel(api, oauthClient = oauth)
 
-        viewModel.onEvent(ProjectWorkspaceEvent.RestoreOAuthSession(SERVICE_URL))
+        viewModel.onEvent(ProjectWorkspaceEvent.RestoreOAuthSession)
         assertEquals(WorkspacePhase.CREDENTIALS, viewModel.state.value.phase)
 
-        viewModel.onEvent(ProjectWorkspaceEvent.SignInWithOAuth(SERVICE_URL))
+        viewModel.onEvent(ProjectWorkspaceEvent.SignInWithOAuth)
         assertEquals(WorkspacePhase.PROJECT, viewModel.state.value.phase)
         assertEquals("oauth-access-token", viewModel.state.value.accessToken)
         assertEquals(projectId, viewModel.state.value.selectedProjectId)
@@ -97,7 +96,7 @@ class ProjectWorkspaceViewModelTest {
         val api = FakeProjectApi().apply { projects += project(projectId) }
         val restoredClient = FakeOAuthClient(restoredToken = "restored-jwt")
         val restoredViewModel = ProjectWorkspaceViewModel(api, oauthClient = restoredClient)
-        restoredViewModel.onEvent(ProjectWorkspaceEvent.RestoreOAuthSession(SERVICE_URL))
+        restoredViewModel.onEvent(ProjectWorkspaceEvent.RestoreOAuthSession)
         assertEquals(WorkspacePhase.PROJECT, restoredViewModel.state.value.phase)
         assertEquals("restored-jwt", restoredViewModel.state.value.accessToken)
 
@@ -105,7 +104,7 @@ class ProjectWorkspaceViewModelTest {
             signInResult = Result.failure(IllegalStateException("Cancelled"))
         )
         val failingViewModel = ProjectWorkspaceViewModel(api, oauthClient = failingClient)
-        failingViewModel.onEvent(ProjectWorkspaceEvent.SignInWithOAuth(SERVICE_URL))
+        failingViewModel.onEvent(ProjectWorkspaceEvent.SignInWithOAuth)
         assertEquals(WorkspacePhase.CREDENTIALS, failingViewModel.state.value.phase)
         assertEquals(WorkspaceIssue.SignInFailed("Cancelled"), failingViewModel.state.value.error)
     }
@@ -118,7 +117,7 @@ class ProjectWorkspaceViewModelTest {
             StoredAuthTokens(accessToken = TOKEN, refreshToken = "refresh-token")
         )
         val viewModel = ProjectWorkspaceViewModel(api, tokenStore = tokenStore)
-        viewModel.onEvent(ProjectWorkspaceEvent.Connect(SERVICE_URL, TOKEN))
+        viewModel.onEvent(ProjectWorkspaceEvent.Connect(TOKEN))
         assertEquals(WorkspacePhase.PROJECT, viewModel.state.value.phase)
 
         api.failWithUnauthorized = true
@@ -135,7 +134,7 @@ class ProjectWorkspaceViewModelTest {
     fun formEventsOpenAndDismissTheSharedExpenseAndPaymentForms() {
         val api = FakeProjectApi().apply { projects += project(Uuid.generateV7()) }
         val viewModel = ProjectWorkspaceViewModel(api)
-        viewModel.onEvent(ProjectWorkspaceEvent.Connect(SERVICE_URL, TOKEN))
+        viewModel.onEvent(ProjectWorkspaceEvent.Connect(TOKEN))
 
         viewModel.onEvent(ProjectWorkspaceEvent.OpenExpenseForm)
         assertEquals(WorkspaceForm.EXPENSE, viewModel.state.value.activeForm)
@@ -155,7 +154,7 @@ class ProjectWorkspaceViewModelTest {
     fun refreshHasSeparateProgressAndIgnoresDuplicateRefreshes() {
         val api = FakeProjectApi().apply { projects += project(Uuid.generateV7()) }
         val viewModel = ProjectWorkspaceViewModel(api)
-        viewModel.onEvent(ProjectWorkspaceEvent.Connect(SERVICE_URL, TOKEN))
+        viewModel.onEvent(ProjectWorkspaceEvent.Connect(TOKEN))
         assertFalse(viewModel.state.value.isRefreshing)
 
         val refreshGate = CompletableDeferred<Unit>()
@@ -179,7 +178,7 @@ class ProjectWorkspaceViewModelTest {
             failMemberLoad = true
         }
         val viewModel = ProjectWorkspaceViewModel(api)
-        viewModel.onEvent(ProjectWorkspaceEvent.Connect(SERVICE_URL, TOKEN))
+        viewModel.onEvent(ProjectWorkspaceEvent.Connect(TOKEN))
         assertEquals(WorkspaceIssue.RequestFailed(503), viewModel.state.value.error)
 
         viewModel.onEvent(ProjectWorkspaceEvent.DismissMessage)
@@ -198,7 +197,7 @@ class ProjectWorkspaceViewModelTest {
         val viewModelStore = ViewModelStore()
         viewModelStore.put("workspace", viewModel)
 
-        viewModel.onEvent(ProjectWorkspaceEvent.Connect(SERVICE_URL, TOKEN))
+        viewModel.onEvent(ProjectWorkspaceEvent.Connect(TOKEN))
         assertTrue(viewModel.state.value.isLoading)
 
         viewModelStore.clear()
@@ -222,7 +221,7 @@ class ProjectWorkspaceViewModelTest {
         }
         val viewModel = ProjectWorkspaceViewModel(api, cache)
 
-        viewModel.onEvent(ProjectWorkspaceEvent.Connect(SERVICE_URL, TOKEN))
+        viewModel.onEvent(ProjectWorkspaceEvent.Connect(TOKEN))
 
         assertNull(viewModel.state.value.error)
         assertFalse(viewModel.state.value.isLoading)
@@ -241,7 +240,7 @@ class ProjectWorkspaceViewModelTest {
             override suspend fun clear(projectId: Uuid) = Unit
         }
         val viewModel = ProjectWorkspaceViewModel(api, cache)
-        viewModel.onEvent(ProjectWorkspaceEvent.Connect(SERVICE_URL, TOKEN))
+        viewModel.onEvent(ProjectWorkspaceEvent.Connect(TOKEN))
 
         viewModel.onEvent(
             ProjectWorkspaceEvent.CreateExpense(
@@ -265,7 +264,7 @@ class ProjectWorkspaceViewModelTest {
         val api = FakeProjectApi().apply { projects += project(projectOnlyId) }
         val viewModel = ProjectWorkspaceViewModel(api)
 
-        viewModel.onEvent(ProjectWorkspaceEvent.Connect(SERVICE_URL, TOKEN))
+        viewModel.onEvent(ProjectWorkspaceEvent.Connect(TOKEN))
 
         assertEquals(WorkspacePhase.PROJECT, viewModel.state.value.phase)
         assertEquals(projectOnlyId, viewModel.state.value.selectedProjectId)
@@ -276,7 +275,7 @@ class ProjectWorkspaceViewModelTest {
     fun noProjectsShowsProjectCreationAndInvitationState() {
         val viewModel = ProjectWorkspaceViewModel(FakeProjectApi())
 
-        viewModel.onEvent(ProjectWorkspaceEvent.Connect(SERVICE_URL, TOKEN))
+        viewModel.onEvent(ProjectWorkspaceEvent.Connect(TOKEN))
 
         assertEquals(WorkspacePhase.PROJECTS, viewModel.state.value.phase)
         assertNull(viewModel.state.value.selectedProjectId)
@@ -297,7 +296,7 @@ class ProjectWorkspaceViewModelTest {
         }
         val viewModel = ProjectWorkspaceViewModel(api)
 
-        viewModel.onEvent(ProjectWorkspaceEvent.Connect(SERVICE_URL, TOKEN))
+        viewModel.onEvent(ProjectWorkspaceEvent.Connect(TOKEN))
         assertEquals(WorkspacePhase.PROJECTS, viewModel.state.value.phase)
         assertNull(viewModel.state.value.selectedProjectId)
 
@@ -317,7 +316,7 @@ class ProjectWorkspaceViewModelTest {
             projects += project(projectTwoId)
         }
         val viewModel = ProjectWorkspaceViewModel(api)
-        viewModel.onEvent(ProjectWorkspaceEvent.Connect(SERVICE_URL, TOKEN))
+        viewModel.onEvent(ProjectWorkspaceEvent.Connect(TOKEN))
         viewModel.onEvent(ProjectWorkspaceEvent.SelectProject(projectOneId))
         viewModel.onEvent(ProjectWorkspaceEvent.SelectTab(NavigationTab.PARTNERS))
         viewModel.onEvent(ProjectWorkspaceEvent.BackToProjects)
@@ -335,7 +334,7 @@ class ProjectWorkspaceViewModelTest {
     @Test
     fun returningWithoutAnActiveProjectKeepsTheProjectSelectionScreen() {
         val viewModel = ProjectWorkspaceViewModel(FakeProjectApi())
-        viewModel.onEvent(ProjectWorkspaceEvent.Connect(SERVICE_URL, TOKEN))
+        viewModel.onEvent(ProjectWorkspaceEvent.Connect(TOKEN))
 
         viewModel.onEvent(ProjectWorkspaceEvent.ReturnToProject)
 
@@ -347,7 +346,7 @@ class ProjectWorkspaceViewModelTest {
     fun creatingProjectFromSwitcherOpensTheNewProject() {
         val api = FakeProjectApi().apply { projects += project(Uuid.generateV7()) }
         val viewModel = ProjectWorkspaceViewModel(api)
-        viewModel.onEvent(ProjectWorkspaceEvent.Connect(SERVICE_URL, TOKEN))
+        viewModel.onEvent(ProjectWorkspaceEvent.Connect(TOKEN))
         viewModel.onEvent(ProjectWorkspaceEvent.BackToProjects)
 
         viewModel.onEvent(ProjectWorkspaceEvent.CreateProject("New project", "", listOf("Tools")))
@@ -361,7 +360,7 @@ class ProjectWorkspaceViewModelTest {
     fun projectCategoriesAreSentAndUsedForNewExpenses() {
         val api = FakeProjectApi()
         val viewModel = ProjectWorkspaceViewModel(api)
-        viewModel.onEvent(ProjectWorkspaceEvent.Connect(SERVICE_URL, TOKEN))
+        viewModel.onEvent(ProjectWorkspaceEvent.Connect(TOKEN))
         viewModel.onEvent(
             ProjectWorkspaceEvent.CreateProject(
                 name = "Orchard",
@@ -403,7 +402,7 @@ class ProjectWorkspaceViewModelTest {
             expensesByProject[projectOneId] = listOf(expense(expenseOneId))
         }
         val viewModel = ProjectWorkspaceViewModel(api)
-        viewModel.onEvent(ProjectWorkspaceEvent.Connect(SERVICE_URL, TOKEN))
+        viewModel.onEvent(ProjectWorkspaceEvent.Connect(TOKEN))
         viewModel.onEvent(ProjectWorkspaceEvent.SelectProject(projectOneId))
         assertEquals(listOf(expenseOneId), viewModel.state.value.expenses.map { it.id })
 
@@ -421,7 +420,7 @@ class ProjectWorkspaceViewModelTest {
             invitations += invitation()
         }
         val viewModel = ProjectWorkspaceViewModel(api)
-        viewModel.onEvent(ProjectWorkspaceEvent.Connect(SERVICE_URL, TOKEN))
+        viewModel.onEvent(ProjectWorkspaceEvent.Connect(TOKEN))
 
         viewModel.onEvent(ProjectWorkspaceEvent.RespondToInvitation(INVITE_ID, accept = true))
 
@@ -438,7 +437,7 @@ class ProjectWorkspaceViewModelTest {
         val api = FakeProjectApi().apply { profileNotFound = true }
         val viewModel = ProjectWorkspaceViewModel(api)
 
-        viewModel.onEvent(ProjectWorkspaceEvent.Connect(SERVICE_URL, TOKEN))
+        viewModel.onEvent(ProjectWorkspaceEvent.Connect(TOKEN))
         assertEquals(WorkspacePhase.REGISTRATION, viewModel.state.value.phase)
 
         viewModel.onEvent(ProjectWorkspaceEvent.Register("new_partner", "New Partner"))
@@ -476,7 +475,7 @@ class ProjectWorkspaceViewModelTest {
         }
         val viewModel = ProjectWorkspaceViewModel(api, cache)
 
-        viewModel.onEvent(ProjectWorkspaceEvent.Connect(SERVICE_URL, TOKEN))
+        viewModel.onEvent(ProjectWorkspaceEvent.Connect(TOKEN))
 
         assertEquals(listOf(cachedExpense.id), viewModel.state.value.expenses.map { it.id })
         assertEquals(WorkspaceIssue.RequestFailed(503), viewModel.state.value.error)
@@ -491,7 +490,7 @@ class ProjectWorkspaceViewModelTest {
             projects += project(projectTwoId)
         }
         val viewModel = ProjectWorkspaceViewModel(api)
-        viewModel.onEvent(ProjectWorkspaceEvent.Connect(SERVICE_URL, TOKEN))
+        viewModel.onEvent(ProjectWorkspaceEvent.Connect(TOKEN))
         viewModel.onEvent(ProjectWorkspaceEvent.SelectProject(projectTwoId))
 
         viewModel.onEvent(
@@ -531,7 +530,7 @@ class ProjectWorkspaceViewModelTest {
     fun invalidRevenueValuesAreRejectedBeforeCallingTheServer() {
         val api = FakeProjectApi().apply { projects += project(Uuid.generateV7()) }
         val viewModel = ProjectWorkspaceViewModel(api)
-        viewModel.onEvent(ProjectWorkspaceEvent.Connect(SERVICE_URL, TOKEN))
+        viewModel.onEvent(ProjectWorkspaceEvent.Connect(TOKEN))
         viewModel.onEvent(ProjectWorkspaceEvent.UpdateRevenue("-1", "10"))
 
         viewModel.onEvent(ProjectWorkspaceEvent.CalculateRevenueSplit)
@@ -547,7 +546,7 @@ class ProjectWorkspaceViewModelTest {
             failExpenseCreation = true
         }
         val viewModel = ProjectWorkspaceViewModel(api)
-        viewModel.onEvent(ProjectWorkspaceEvent.Connect(SERVICE_URL, TOKEN))
+        viewModel.onEvent(ProjectWorkspaceEvent.Connect(TOKEN))
         viewModel.onEvent(
             ProjectWorkspaceEvent.CreateExpense(
                 title = "Unauthorized write",
@@ -594,7 +593,7 @@ class ProjectWorkspaceViewModelTest {
         }
         val oauth = FakeOAuthClient(userProfile = oidcProfile)
         val autoViewModel = ProjectWorkspaceViewModel(autoApi, oauthClient = oauth)
-        autoViewModel.onEvent(ProjectWorkspaceEvent.SignInWithOAuth(SERVICE_URL))
+        autoViewModel.onEvent(ProjectWorkspaceEvent.SignInWithOAuth)
 
         assertEquals(WorkspacePhase.PROJECT, autoViewModel.state.value.phase)
         assertEquals("creator", autoViewModel.state.value.profile?.username)
@@ -605,7 +604,7 @@ class ProjectWorkspaceViewModelTest {
             failRegisterWithConflict = true
         }
         val fallbackViewModel = ProjectWorkspaceViewModel(conflictApi, oauthClient = oauth)
-        fallbackViewModel.onEvent(ProjectWorkspaceEvent.SignInWithOAuth(SERVICE_URL))
+        fallbackViewModel.onEvent(ProjectWorkspaceEvent.SignInWithOAuth)
 
         assertEquals(WorkspacePhase.REGISTRATION, fallbackViewModel.state.value.phase)
         assertEquals("creator", fallbackViewModel.state.value.defaultUsername)
@@ -631,8 +630,8 @@ class ProjectWorkspaceViewModelTest {
         private val signInResult: Result<String> = Result.success(TOKEN),
         private val userProfile: OidcUserProfile? = null
     ) : OAuthClient {
-        private val _sessionState = MutableStateFlow<OAuthSessionState>(OAuthSessionState.SignedOut)
-        override val sessionState: StateFlow<OAuthSessionState> = _sessionState.asStateFlow()
+        override val sessionState: StateFlow<OAuthSessionState>
+            field = MutableStateFlow<OAuthSessionState>(OAuthSessionState.SignedOut)
         var signedOutCalled = false
 
         override suspend fun restoreSession(): String? = restoredToken
@@ -645,7 +644,7 @@ class ProjectWorkspaceViewModelTest {
 
         override suspend fun signOut() {
             signedOutCalled = true
-            _sessionState.value = OAuthSessionState.SignedOut
+            sessionState.value = OAuthSessionState.SignedOut
         }
     }
 
@@ -673,7 +672,7 @@ class ProjectWorkspaceViewModelTest {
         var getProfileGate: CompletableDeferred<Unit>? = null
         var profileRequestCancelled: Boolean = false
 
-        override suspend fun getProfile(baseUrl: String): ProjectUser {
+        override suspend fun getProfile(): ProjectUser {
             if (failWithUnauthorized) throw ApiException(401, "Unauthorized")
             if (profileNotFound) throw ApiException(404, "Profile not registered")
             try {
@@ -686,7 +685,6 @@ class ProjectWorkspaceViewModelTest {
         }
 
         override suspend fun register(
-            baseUrl: String,
             username: String,
             displayName: String
         ): ProjectUser {
@@ -694,7 +692,7 @@ class ProjectWorkspaceViewModelTest {
             return USER.copy(username = username, displayName = displayName)
         }
 
-        override suspend fun getProjects(baseUrl: String): MyProjectsResponse {
+        override suspend fun getProjects(): MyProjectsResponse {
             if (failWithUnauthorized) throw ApiException(401, "Unauthorized")
             getProjectsCalls++
             getProjectsGate?.await()
@@ -704,10 +702,9 @@ class ProjectWorkspaceViewModelTest {
             )
         }
 
-        override suspend fun getInvitations(baseUrl: String) = invitations.toList()
+        override suspend fun getInvitations() = invitations.toList()
 
         override suspend fun createProject(
-            baseUrl: String,
             name: String,
             description: String,
             expenseCategories: List<String>
@@ -722,13 +719,11 @@ class ProjectWorkspaceViewModelTest {
         }
 
         override suspend fun invite(
-            baseUrl: String,
             projectId: Uuid,
             username: String
         ): ProjectInvitation = invitation().also(invitations::add)
 
         override suspend fun respondToInvitation(
-            baseUrl: String,
             invitationId: Uuid,
             accept: Boolean
         ): ProjectInvitation {
@@ -741,7 +736,6 @@ class ProjectWorkspaceViewModelTest {
         }
 
         override suspend fun getMembers(
-            baseUrl: String,
             projectId: Uuid
         ): List<ProjectMemberResponse> {
             loadedProjectIds += projectId
@@ -757,11 +751,10 @@ class ProjectWorkspaceViewModelTest {
             )
         }
 
-        override suspend fun getExpenses(baseUrl: String, projectId: Uuid) =
+        override suspend fun getExpenses(projectId: Uuid) =
             expensesByProject[projectId].orEmpty()
 
         override suspend fun createExpense(
-            baseUrl: String,
             projectId: Uuid,
             payload: CreateExpensePayload
         ): Expense {
@@ -781,7 +774,6 @@ class ProjectWorkspaceViewModelTest {
         }
 
         override suspend fun deleteExpense(
-            baseUrl: String,
             projectId: Uuid,
             expenseId: Uuid
         ) {
@@ -789,11 +781,10 @@ class ProjectWorkspaceViewModelTest {
                 expensesByProject[projectId].orEmpty().filterNot { it.id == expenseId }
         }
 
-        override suspend fun getTranches(baseUrl: String, projectId: Uuid) =
+        override suspend fun getTranches(projectId: Uuid) =
             tranchesByProject[projectId].orEmpty()
 
         override suspend fun createTranche(
-            baseUrl: String,
             projectId: Uuid,
             payload: CreateTranchePayload
         ): TranchePayment {
@@ -811,7 +802,6 @@ class ProjectWorkspaceViewModelTest {
         }
 
         override suspend fun calculateRevenueSplit(
-            baseUrl: String,
             projectId: Uuid,
             payload: RevenueSplitPayload
         ): SeasonRevenueCalculation {
@@ -828,7 +818,6 @@ class ProjectWorkspaceViewModelTest {
     }
 
     companion object {
-        private const val SERVICE_URL = "https://ledger.test"
         private const val TOKEN = "session-token"
         private val PROJECT_ID = Uuid.generateV7()
         private val CREATED_PROJECT_ID = Uuid.generateV7()

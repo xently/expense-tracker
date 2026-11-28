@@ -9,7 +9,6 @@ import co.ke.xently.expense.tracker.server.repository.InMemoryRepositoryProvider
 import co.ke.xently.expense.tracker.server.repository.PostgresConnectionSettings
 import co.ke.xently.expense.tracker.server.repository.PostgresRepositoryProvider
 import co.ke.xently.expense.tracker.server.repository.RepositoryProvider
-import co.ke.xently.expense.tracker.server.repository.seedDemoWorkspace
 import co.ke.xently.expense.tracker.server.routes.apiRoutes
 import co.ke.xently.expense.tracker.server.routes.projectRoutes
 import co.ke.xently.expense.tracker.server.sse.EventBroadcaster
@@ -89,13 +88,8 @@ private suspend fun createDependencies(config: ApplicationConfig): RepositoryPro
     val repositoryType = config.stringOrDefault("app.projectRepository", "postgres").lowercase()
     return when (repositoryType) {
         "inmemory" -> {
-            val provider = InMemoryRepositoryProvider()
-            if (config.booleanOrDefault("app.demoMode", false)) {
-                seedDemoWorkspace(repository = provider.projectRepository)
-            } else {
-                FirebaseAdmin.init(config.stringOrDefault("app.firebaseProjectId", ""))
-            }
-            provider
+            FirebaseAdmin.init(config.stringOrDefault("app.firebaseProjectId", ""))
+            InMemoryRepositoryProvider()
         }
 
         "postgres" -> {
@@ -116,11 +110,6 @@ private suspend fun createDependencies(config: ApplicationConfig): RepositoryPro
 
         else -> error("app.projectRepository must be either 'inmemory' or 'postgres'")
     }
-}
-
-internal fun demoAuthenticationEnabled(repositoryType: String, demoMode: Boolean): Boolean {
-    require(!demoMode || repositoryType == "inmemory") { "Demo authentication requires in-memory storage" }
-    return demoMode
 }
 
 private fun ApplicationConfig.stringOrDefault(path: String, default: String): String =

@@ -11,7 +11,10 @@ class ProjectApiWasmJsTest {
         installFetchMock()
         try {
             val tokenStore = InMemoryAuthTokenStore(StoredAuthTokens(accessToken = "demo-token"))
-            val profile = KtorProjectApi(tokenStore = tokenStore).getProfile("http://localhost:8081")
+            val profile = KtorProjectApi(
+                baseUrl = "http://localhost:8081",
+                tokenStore = tokenStore
+            ).getProfile()
 
             assertEquals(Uuid.parse("01a20044-7326-74a6-80a9-3afe68aa4bef"), profile.id)
             assertEquals("http://localhost:8081/api/v1/me/profile", lastFetchUrl())
