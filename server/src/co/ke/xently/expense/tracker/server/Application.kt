@@ -24,6 +24,7 @@ import io.ktor.server.application.install
 import io.ktor.server.application.log
 import io.ktor.server.auth.authenticateWith
 import io.ktor.server.auth.oidc.Oidc
+import io.ktor.server.auth.oidc.OidcProviderConfig
 import io.ktor.server.auth.oidc.OidcSigningKeyUnavailableException
 import io.ktor.server.config.ApplicationConfig
 import io.ktor.server.netty.EngineMain
@@ -143,6 +144,7 @@ data class ServerRootResponse(
 suspend fun Application.module(
     enableLegacyFinanceRoutes: Boolean = false,
     repositoryProvider: RepositoryProvider = InMemoryRepositoryProvider(),
+    oauth2Config: (OidcProviderConfig.() -> Unit)? = null,
 ) {
     if (repositoryProvider is AutoCloseable) {
         monitor.subscribe(ApplicationStopped) { repositoryProvider.close() }
@@ -162,9 +164,13 @@ suspend fun Application.module(
     }
 
     val oauth2 = oidc.identityProvider("oauth2") {
-        issuer = "https://oauth2.xently.co.ke/realms/xently"
-        bearer {
-            audience = setOf("expense-tracker-api")
+        if (oauth2Config != null) {
+            oauth2Config()
+        } else {
+            issuer = "https://oauth2.xently.co.ke/realms/xently"
+            bearer {
+                audience = setOf("expense-tracker-api")
+            }
         }
     }
     install(ContentNegotiation) {
@@ -185,6 +191,10 @@ suspend fun Application.module(
         allowMethod(HttpMethod.Get)
         allowHeader(HttpHeaders.Authorization)
         allowHeader(HttpHeaders.ContentType)
+        allowHeader(HttpHeaders.CacheControl)
+        allowHeader(HttpHeaders.Pragma)
+        allowHeader(HttpHeaders.Accept)
+        allowHeader("Last-Event-ID")
         anyHost()
     }
 
@@ -194,12 +204,20 @@ suspend fun Application.module(
         exception<OidcSigningKeyUnavailableException> { call, cause ->
             val log = call.application.log
             log.error("Signing key unavailable", cause)
-            call.respond(HttpStatusCode.ServiceUnavailable)
+            call.respond(message = HttpStatusCode.ServiceUnavailable)
+        }
+        exception<ApiError> { call, cause ->
+            call.application.log.error("Unexpected error was encountered", cause)
+            call.respond(status = cause.statusCode, message = cause.toResponse())
         }
         exception<Throwable> { call, cause ->
+            call.application.log.error("Unexpected error was encountered", cause)
             call.respond(
-                HttpStatusCode.InternalServerError,
-                mapOf("error" to (cause.message ?: "Internal server error"))
+                status = HttpStatusCode.InternalServerError,
+                message = ApiError.Response(
+                    code = "SERVER_ERROR",
+                    error = cause.message ?: "Internal server error",
+                ),
             )
         }
     }
