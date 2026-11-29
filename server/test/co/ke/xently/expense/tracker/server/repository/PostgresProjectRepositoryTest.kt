@@ -16,6 +16,7 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.server.auth.oidc.OpenIdProviderMetadata
 import io.ktor.server.auth.oidc.OpenIdTestKeys
 import io.ktor.server.testing.testApplication
 import kotlinx.coroutines.async
@@ -263,7 +264,20 @@ class PostgresProjectRepositoryTest {
             )
             application {
                 module(
-                    repositoryProvider = provider
+                    repositoryProvider = provider,
+                    oauth2Config = {
+                        issuer = testIssuer
+                        metadata = OpenIdProviderMetadata(
+                            issuer = testIssuer,
+                            authorizationEndpoint = "$testIssuer/protocol/openid-connect/auth",
+                            tokenEndpoint = "$testIssuer/protocol/openid-connect/token",
+                            jwksUri = "$testIssuer/protocol/openid-connect/certs"
+                        )
+                        jwt(testKeys)
+                        bearer {
+                            audience = setOf("*")
+                        }
+                    }
                 )
             }
             val registration = client.post("/api/v1/me/profile") {

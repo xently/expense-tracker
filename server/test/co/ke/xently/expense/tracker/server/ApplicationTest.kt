@@ -10,6 +10,7 @@ import co.ke.xently.expense.tracker.server.repository.InMemoryRepositoryProvider
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
+import io.ktor.client.request.request
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
@@ -135,7 +136,9 @@ class ApplicationTest {
     @Test
     fun oidcRejectsUnauthenticatedAndInvalidTokens() = testApplication {
         application {
-            module()
+            module(
+                oauth2Config = testOAuth2Config()
+            )
         }
         assertEquals(HttpStatusCode.Unauthorized, client.get("/api/v1/me/projects").status)
         assertEquals(
@@ -168,7 +171,8 @@ class ApplicationTest {
         )
         application {
             module(
-                repositoryProvider = repositoryProvider
+                repositoryProvider = repositoryProvider,
+                oauth2Config = testOAuth2Config()
             )
         }
         val authHeader = HttpHeaders.Authorization to "Bearer $ownerToken"
@@ -262,7 +266,7 @@ class ApplicationTest {
 
         val rootResponse = client.get("/")
         assertEquals(HttpStatusCode.OK, rootResponse.status)
-        assertTrue(rootResponse.bodyAsText().contains("Sugarcane Season Expense Tracker"))
+        assertTrue(rootResponse.bodyAsText().contains("Expense Tracker Server"))
 
         val healthResponse = client.get("/api/v1/health")
         assertEquals(HttpStatusCode.OK, healthResponse.status)
@@ -401,7 +405,9 @@ class ApplicationTest {
     @Test
     fun projectMembershipAndFinanceAreScopedToAuthenticatedUsers() = testApplication {
         application {
-            module()
+            module(
+                oauth2Config = testOAuth2Config()
+            )
         }
 
         assertEquals(HttpStatusCode.Unauthorized, client.get("/api/v1/me/projects").status)
@@ -549,5 +555,54 @@ class ApplicationTest {
             header(HttpHeaders.Authorization, "Bearer $ownerToken")
         }
         assertEquals(HttpStatusCode.NotFound, legacyGlobalDashboard.status)
+    }
+
+    @Test
+    fun sseEndpointsAllowCorsPreflightWithSseHeaders() = testApplication {
+        application {
+            module(
+                repositoryProvider = InMemoryRepositoryProvider()
+            )
+        }
+        val projectId = Uuid.generateV7()
+        val preflightHeaders = listOf(
+            "authorization,cache-control,content-type",
+            "accept,authorization,cache-control,content-type",
+            "authorization,cache-control,last-event-id,pragma,content-type",
+            "accept,authorization,cache-control,last-event-id,pragma,content-type"
+        )
+        listOf(
+            "/api/v1/projects/$projectId/events/stream",
+            "/api/v1/events/stream"
+        ).forEach { path ->
+            preflightHeaders.forEach { requestHeaders ->
+                val response = client.request(path) {
+                    method = io.ktor.http.HttpMethod.Options
+                    header(HttpHeaders.Origin, "http://127.0.0.1:8080")
+                    header(HttpHeaders.AccessControlRequestMethod, "GET")
+                    header(HttpHeaders.AccessControlRequestHeaders, requestHeaders)
+                }
+                assertEquals(
+                    HttpStatusCode.OK,
+                    response.status,
+                    "Expected 200 OK for CORS preflight on $path with headers [$requestHeaders]"
+                )
+                assertEquals(
+                    "*",
+                    response.headers[HttpHeaders.AccessControlAllowOrigin],
+                    "Expected Access-Control-Allow-Origin on $path"
+                )
+            }
+            val getResponse = client.get(path) {
+                header(HttpHeaders.Origin, "http://127.0.0.1:8080")
+                header(HttpHeaders.Accept, ContentType.Text.EventStream.toString())
+                header(HttpHeaders.CacheControl, "no-store")
+            }
+            assertEquals(
+                "*",
+                getResponse.headers[HttpHeaders.AccessControlAllowOrigin],
+                "Expected Access-Control-Allow-Origin on GET $path"
+            )
+        }
     }
 }

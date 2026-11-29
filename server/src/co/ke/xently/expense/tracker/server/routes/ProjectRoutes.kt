@@ -14,6 +14,8 @@ import co.ke.xently.expense.tracker.model.RegistrationRequest
 import co.ke.xently.expense.tracker.model.RespondToInvitationRequest
 import co.ke.xently.expense.tracker.model.ServerEvent
 import co.ke.xently.expense.tracker.model.TranchePayment
+import co.ke.xently.expense.tracker.server.MissingProjectIdException
+import co.ke.xently.expense.tracker.server.NotFoundException
 import co.ke.xently.expense.tracker.server.repository.InvitationResponseStatus
 import co.ke.xently.expense.tracker.server.repository.InviteStatus
 import co.ke.xently.expense.tracker.server.repository.ProjectRepository
@@ -211,10 +213,7 @@ fun Route.projectRoutes(
                     mapOf("error" to "Unauthorized")
                 )
             val projectId = call.parameters["projectId"]?.let(Uuid::parse)
-                ?: return@get call.respond(
-                    HttpStatusCode.BadRequest,
-                    mapOf("error" to "Project id is required")
-                )
+                ?: throw MissingProjectIdException()
             val project = projectRepository.getProjectForMember(
                 projectId = projectId,
                 userId = user.id
@@ -232,10 +231,7 @@ fun Route.projectRoutes(
                     mapOf("error" to "Unauthorized")
                 )
             val projectId = call.parameters["projectId"]?.let(Uuid::parse)
-                ?: return@get call.respond(
-                    HttpStatusCode.BadRequest,
-                    mapOf("error" to "Project id is required")
-                )
+                ?: throw MissingProjectIdException()
             val members = projectRepository.getMemberships(
                 projectId = projectId,
                 userId = user.id
@@ -255,10 +251,7 @@ fun Route.projectRoutes(
                     mapOf("error" to "Unauthorized")
                 )
             val projectId = call.parameters["projectId"]?.let(Uuid::parse)
-                ?: return@post call.respond(
-                    HttpStatusCode.BadRequest,
-                    mapOf("error" to "Project id is required")
-                )
+                ?: throw MissingProjectIdException()
             val request = call.receive<InviteProjectPartnerRequest>()
             if (request.username.isBlank()) {
                 return@post call.respond(
@@ -352,10 +345,7 @@ fun Route.projectRoutes(
                     mapOf("error" to "Unauthorized")
                 )
             val projectId = call.parameters["projectId"]?.let(Uuid::parse)
-                ?: return@get call.respond(
-                    HttpStatusCode.BadRequest,
-                    mapOf("error" to "Project id is required")
-                )
+                ?: throw MissingProjectIdException()
             val expenses = projectRepository.getExpenses(
                 projectId = projectId,
                 userId = user.id
@@ -373,10 +363,7 @@ fun Route.projectRoutes(
                     mapOf("error" to "Unauthorized")
                 )
             val projectId = call.parameters["projectId"]?.let(Uuid::parse)
-                ?: return@post call.respond(
-                    HttpStatusCode.BadRequest,
-                    mapOf("error" to "Project id is required")
-                )
+                ?: throw MissingProjectIdException()
             val request = call.receive<CreateExpenseRequest>()
             if (request.title.isBlank() || request.totalAmount <= 0.0 || !request.totalAmount.isFinite()) {
                 return@post call.respond(
@@ -392,17 +379,11 @@ fun Route.projectRoutes(
             val projectMembers = projectRepository.getMemberships(
                 projectId = projectId,
                 userId = user.id
-            ) ?: return@post call.respond(
-                HttpStatusCode.NotFound,
-                mapOf("error" to "Project not found")
-            )
+            ) ?: throw NotFoundException(message="Project not found")
             val project = projectRepository.getProjectForMember(
                 projectId = projectId,
                 userId = user.id
-            ) ?: return@post call.respond(
-                HttpStatusCode.NotFound,
-                mapOf("error" to "Project not found")
-            )
+            ) ?: throw NotFoundException(message="Project not found")
             if (request.payingPartnerId !in projectMembers.map { it.second.id }) {
                 return@post call.respond(
                     HttpStatusCode.BadRequest,
@@ -466,20 +447,14 @@ fun Route.projectRoutes(
                     mapOf("error" to "Unauthorized")
                 )
             val projectId = call.parameters["projectId"]?.let(Uuid::parse)
-                ?: return@delete call.respond(
-                    HttpStatusCode.BadRequest,
-                    mapOf("error" to "Project id is required")
-                )
+                ?: throw MissingProjectIdException()
             val expenseId = call.parameters["expenseId"]?.let(Uuid::parse)
                 ?: return@delete call.respond(
                     HttpStatusCode.BadRequest,
                     mapOf("error" to "Expense id is required")
                 )
             val deleted = projectRepository.deleteExpense(projectId, user.id, expenseId)
-                ?: return@delete call.respond(
-                    HttpStatusCode.NotFound,
-                    mapOf("error" to "Project not found")
-                )
+                ?: throw NotFoundException(message = "Project not found")
             if (deleted) {
                 eventBroadcaster.broadcast(
                     ServerEvent.ExpenseDeleted(
@@ -500,10 +475,7 @@ fun Route.projectRoutes(
                     mapOf("error" to "Unauthorized")
                 )
             val projectId = call.parameters["projectId"]?.let(Uuid::parse)
-                ?: return@get call.respond(
-                    HttpStatusCode.BadRequest,
-                    mapOf("error" to "Project id is required")
-                )
+                ?: throw MissingProjectIdException()
             val tranches = projectRepository.getTranches(projectId, user.id)
                 ?: return@get call.respond(
                     HttpStatusCode.NotFound,
@@ -519,10 +491,7 @@ fun Route.projectRoutes(
                     mapOf("error" to "Unauthorized")
                 )
             val projectId = call.parameters["projectId"]?.let(Uuid::parse)
-                ?: return@post call.respond(
-                    HttpStatusCode.BadRequest,
-                    mapOf("error" to "Project id is required")
-                )
+                ?: throw MissingProjectIdException()
             val request = call.receive<CreateTrancheRequest>()
             if (request.amount <= 0.0 || !request.amount.isFinite()) {
                 return@post call.respond(
@@ -553,11 +522,8 @@ fun Route.projectRoutes(
             val saved = projectRepository.createTranche(
                 projectId = projectId,
                 userId = user.id,
-                payment = payment
-            ) ?: return@post call.respond(
-                HttpStatusCode.NotFound,
-                mapOf("error" to "Project not found")
-            )
+                payment = payment,
+            ) ?: throw NotFoundException(message = "Project not found")
             eventBroadcaster.broadcast(
                 ServerEvent.TranchePaymentRecorded(
                     payment = saved,
@@ -592,18 +558,18 @@ fun Route.projectRoutes(
                     mapOf("error" to "Unauthorized")
                 )
             val projectId = call.parameters["projectId"]?.let(Uuid::parse)
-                ?: return@get call.respond(
-                    HttpStatusCode.BadRequest,
-                    mapOf("error" to "Project id is required")
-                )
-            supervisorScope {
-                val members = projectRepository.getMemberships(
-                    userId = user.id,
-                    projectId = projectId,
-                ) ?: return@supervisorScope call.respond(
-                    status = HttpStatusCode.NotFound,
-                    message = mapOf("error" to "Project not found")
-                )
+                ?: throw MissingProjectIdException()
+            val response = supervisorScope {
+                val partners = async {
+                    projectRepository.getMemberships(userId = user.id, projectId = projectId)
+                        ?.map { (_, profile) ->
+                            Partner(
+                                id = profile.id,
+                                name = profile.displayName,
+                                email = profile.email
+                            )
+                        }.orEmpty()
+                }
                 val expenses = async {
                     projectRepository.getExpenses(
                         projectId = projectId,
@@ -616,23 +582,21 @@ fun Route.projectRoutes(
                         userId = user.id
                     ).orEmpty()
                 }
-                val partners = members.map { (_, profile) ->
-                    Partner(id = profile.id, name = profile.displayName, email = profile.email)
-                }
                 val date =
                     call.request.queryParameters["asOfDate"]?.let(LocalDate::parseOrNull)
                         ?: Clock.System.now()
                             .toLocalDateTime(TimeZone.currentSystemDefault()).date
-                call.respond(
                     LedgerCalculator.computeDashboardSummary(
+                        asOfDate = date,
                         expenses = expenses.await(),
                         tranches = tranches.await(),
                         notifications = emptyList(),
-                        partners = partners,
-                        asOfDate = date
+                        partners = partners.await().ifEmpty {
+                            throw NotFoundException("Project not found")
+                        },
                     )
-                )
             }
+            call.respond(response)
         }
 
         post("/projects/{projectId}/revenue-split") {
@@ -642,15 +606,7 @@ fun Route.projectRoutes(
                     mapOf("error" to "Unauthorized")
                 )
             val projectId = call.parameters["projectId"]?.let(Uuid::parse)
-                ?: return@post call.respond(
-                    HttpStatusCode.BadRequest,
-                    mapOf("error" to "Project id is required")
-                )
-            val members = projectRepository.getMemberships(projectId = projectId, userId = user.id)
-                ?: return@post call.respond(
-                    HttpStatusCode.NotFound,
-                    mapOf("error" to "Project not found")
-                )
+                ?: throw MissingProjectIdException()
             val request = call.receive<ProjectRevenueSplitRequest>()
             if (request.grossFactoryPayout < 0.0 || request.harvestOperationsExpenses < 0.0 ||
                 !request.grossFactoryPayout.isFinite() || !request.harvestOperationsExpenses.isFinite()
@@ -669,14 +625,23 @@ fun Route.projectRoutes(
                     projectRepository.getTranches(projectId = projectId, userId = user.id)
                         .orEmpty()
                 }
-                val partners = members.map { (_, profile) ->
-                    Partner(id = profile.id, name = profile.displayName, email = profile.email)
+                val partners = async {
+                    projectRepository.getMemberships(projectId = projectId, userId = user.id)
+                        ?.map { (_, profile) ->
+                            Partner(
+                                id = profile.id,
+                                name = profile.displayName,
+                                email = profile.email
+                            )
+                        }.orEmpty()
                 }
                 val date = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
                 LedgerCalculator.computePartnerSummaries(
                     expenses = expenses.await(),
                     tranches = tranches.await(),
-                    partners = partners,
+                    partners = partners.await().ifEmpty {
+                        throw NotFoundException("Project not found")
+                    },
                     asOfDate = date,
                 )
             }
