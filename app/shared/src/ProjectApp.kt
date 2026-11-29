@@ -44,6 +44,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
@@ -94,7 +95,11 @@ import co.ke.xently.expense.tracker.resources.tranche_amount
 import co.ke.xently.expense.tracker.resources.transaction_date
 import co.ke.xently.expense.tracker.theme.ExpenseTrackerTheme
 import co.ke.xently.expense.tracker.ui.EntryFormPresentation
+import co.ke.xently.expense.tracker.ui.LocalEntryFormPresentation
+import co.ke.xently.expense.tracker.ui.LocalWorkspaceEventHandler
+import co.ke.xently.expense.tracker.ui.LocalWorkspaceState
 import co.ke.xently.expense.tracker.ui.PreviewFontScale
+import co.ke.xently.expense.tracker.ui.ProvideWorkspaceLocals
 import co.ke.xently.expense.tracker.ui.WorkspaceScaffold
 import co.ke.xently.expense.tracker.ui.destination
 import co.ke.xently.expense.tracker.ui.entryFormPresentation
@@ -228,23 +233,24 @@ internal fun ProjectAppContent(
                     backStack.add(destination)
                 }
             }
-            WorkspaceScaffold(state, backStack, onEvent)
-            if (state.phase == WorkspacePhase.PROJECT) {
-                when (state.activeForm) {
-                    WorkspaceForm.EXPENSE -> ExpenseDialog(
-                        state = state,
-                        onEvent = onEvent,
-                        onDismiss = { onEvent(ProjectWorkspaceEvent.DismissForm) },
-                        presentation = formPresentation
-                    )
+            ProvideWorkspaceLocals(
+                state = state,
+                onEvent = onEvent,
+                entryFormPresentation = formPresentation
+            ) {
+                WorkspaceScaffold(backStack)
+                if (state.phase == WorkspacePhase.PROJECT) {
+                    when (state.activeForm) {
+                        WorkspaceForm.EXPENSE -> ExpenseDialog(
+                            onDismiss = { onEvent(ProjectWorkspaceEvent.DismissForm) }
+                        )
 
-                    WorkspaceForm.TRANCHE -> TrancheDialog(
-                        onEvent = onEvent,
-                        onDismiss = { onEvent(ProjectWorkspaceEvent.DismissForm) },
-                        presentation = formPresentation
-                    )
+                        WorkspaceForm.TRANCHE -> TrancheDialog(
+                            onDismiss = { onEvent(ProjectWorkspaceEvent.DismissForm) }
+                        )
 
-                    null -> Unit
+                        null -> Unit
+                    }
                 }
             }
         }
@@ -253,10 +259,8 @@ internal fun ProjectAppContent(
 
 
 @Composable
-internal fun InvitationCard(
-    invitation: ProjectInvitation,
-    onEvent: (ProjectWorkspaceEvent) -> Unit
-) {
+internal fun InvitationCard(invitation: ProjectInvitation) {
+    val onEvent = LocalWorkspaceEventHandler.current
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(invitation.projectName, style = MaterialTheme.typography.titleMedium)
@@ -311,35 +315,46 @@ private fun ProjectAppCredentialsPreview() {
 @Composable
 private fun InvitationCardPreview() {
     ExpenseTrackerTheme {
-        InvitationCard(previewWorkspaceState.invitations.first()) {}
+        ProvideWorkspaceLocals(previewWorkspaceState) {
+            InvitationCard(previewWorkspaceState.invitations.first())
+        }
     }
 }
 
 @PreviewLightDark
 @Composable
 private fun InvitePartnerFormPreview() {
-    ExpenseTrackerTheme { InvitePartnerForm {} }
+    ExpenseTrackerTheme {
+        ProvideWorkspaceLocals { InvitePartnerForm() }
+    }
 }
 
 @PreviewLightDark
 @Composable
 private fun ExpenseDialogPreview() {
-    ExpenseTrackerTheme { ExpenseDialog(previewWorkspaceState, {}, {}) }
+    ExpenseTrackerTheme {
+        ProvideWorkspaceLocals(previewWorkspaceState) { ExpenseDialog(onDismiss = {}) }
+    }
 }
 
 @PreviewLightDark
 @Composable
 private fun TrancheDialogPreview() {
-    ExpenseTrackerTheme { TrancheDialog({}, {}) }
+    ExpenseTrackerTheme {
+        ProvideWorkspaceLocals { TrancheDialog(onDismiss = {}) }
+    }
 }
 
 @Composable
-internal fun InvitePartnerForm(onEvent: (ProjectWorkspaceEvent) -> Unit) {
+internal fun InvitePartnerForm(
+    style: TextStyle = MaterialTheme.typography.headlineMedium,
+) {
+    val onEvent = LocalWorkspaceEventHandler.current
     var username by remember { mutableStateOf("") }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             stringResource(Res.string.invite_partner),
-            style = MaterialTheme.typography.titleMedium
+            style = style,
         )
         OutlinedTextField(
             username,
@@ -360,11 +375,11 @@ internal fun InvitePartnerForm(onEvent: (ProjectWorkspaceEvent) -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ExpenseDialog(
-    state: ProjectWorkspaceState,
-    onEvent: (ProjectWorkspaceEvent) -> Unit,
     onDismiss: () -> Unit,
-    presentation: EntryFormPresentation = EntryFormPresentation.DIALOG
+    presentation: EntryFormPresentation = LocalEntryFormPresentation.current
 ) {
+    val state = LocalWorkspaceState.current
+    val onEvent = LocalWorkspaceEventHandler.current
     var title by rememberSaveable { mutableStateOf("") }
     var amount by rememberSaveable { mutableStateOf("") }
     var category by rememberSaveable { mutableStateOf(ExpenseCategory.MISCELLANEOUS) }
@@ -411,7 +426,6 @@ internal fun ExpenseDialog(
                     style = MaterialTheme.typography.titleLarge
                 )
                 ExpenseFormFields(
-                    state = state,
                     title = title,
                     onTitleChange = { title = it },
                     amount = amount,
@@ -437,7 +451,6 @@ internal fun ExpenseDialog(
             title = { Text(stringResource(Res.string.log_expense)) },
             text = {
                 ExpenseFormFields(
-                    state = state,
                     title = title,
                     onTitleChange = { title = it },
                     amount = amount,
@@ -467,7 +480,6 @@ internal fun ExpenseDialog(
 
 @Composable
 private fun ExpenseFormFields(
-    state: ProjectWorkspaceState,
     title: String,
     onTitleChange: (String) -> Unit,
     amount: String,
@@ -516,7 +528,7 @@ private fun ExpenseFormFields(
                 onSelect = onCategoryNameChange,
             )
         }
-        PartnerPicker(state = state, partnerId = payer, onSelect = onPayerChange)
+        PartnerPicker(partnerId = payer, onSelect = onPayerChange)
         DatePickerField(
             label = stringResource(Res.string.transaction_date),
             selected = date,
@@ -549,10 +561,10 @@ private fun EntryFormActions(onSave: () -> Unit, onDismiss: () -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun TrancheDialog(
-    onEvent: (ProjectWorkspaceEvent) -> Unit,
     onDismiss: () -> Unit,
-    presentation: EntryFormPresentation = EntryFormPresentation.DIALOG
+    presentation: EntryFormPresentation = LocalEntryFormPresentation.current
 ) {
+    val onEvent = LocalWorkspaceEventHandler.current
     var amount by rememberSaveable { mutableStateOf("") }
     var reference by rememberSaveable { mutableStateOf("") }
     var notes by rememberSaveable { mutableStateOf("") }
@@ -717,10 +729,10 @@ private fun ProjectCategoryPicker(
 
 @Composable
 private fun PartnerPicker(
-    state: ProjectWorkspaceState,
     partnerId: String,
     onSelect: (String) -> Unit
 ) {
+    val state = LocalWorkspaceState.current
     var expanded by remember { mutableStateOf(false) }
     Box {
         OutlinedButton(onClick = { expanded = true }) {

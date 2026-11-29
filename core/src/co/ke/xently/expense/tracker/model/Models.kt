@@ -229,16 +229,30 @@ data class DashboardSummary(
 
 @Serializable
 sealed class ServerEvent {
-    @Serializable
-    data class ExpenseCreated(val expense: Expense) : ServerEvent()
+    abstract val projectId: Uuid?
 
     @Serializable
-    data class ExpenseDeleted(val expenseId: Uuid) : ServerEvent()
+    data class ExpenseCreated(
+        val expense: Expense,
+        override val projectId: Uuid? = null
+    ) : ServerEvent()
 
     @Serializable
-    data class TranchePaymentRecorded(val payment: TranchePayment) : ServerEvent()
+    data class ExpenseDeleted(
+        val expenseId: Uuid,
+        override val projectId: Uuid? = null
+    ) : ServerEvent()
 
     @Serializable
-    data class NotificationDispatched(val notification: AppNotification) : ServerEvent()
+    data class TranchePaymentRecorded(
+        val payment: TranchePayment,
+        override val projectId: Uuid? = null
+    ) : ServerEvent()
+
+    @Serializable
+    data class NotificationDispatched(
+        val notification: AppNotification,
+        override val projectId: Uuid? = null
+    ) : ServerEvent()
 
 }

@@ -19,7 +19,7 @@ interface IosOAuthProvider {
     )
 
     fun getFreshAccessToken(callback: (accessToken: String?, refreshToken: String?, error: String?) -> Unit)
-    fun signOut()
+    fun signOut(callback: () -> Unit)
 }
 
 private object IosAppAuthHost {
@@ -109,8 +109,13 @@ private class IosAppAuthClient(
     }
 
     override suspend fun signOut() {
-        IosAppAuthHost.provider?.signOut()
         tokenStore.clear()
         sessionState.value = OAuthSessionState.SignedOut
+        val provider = IosAppAuthHost.provider ?: return
+        suspendCancellableCoroutine { cont ->
+            provider.signOut {
+                if (cont.isActive) cont.resume(Unit)
+            }
+        }
     }
 }

@@ -42,7 +42,9 @@ actual fun initializeClientStorage(platformContext: Any?) {
     database = Room.databaseBuilder<ProjectWorkspaceDatabase>(
         context = appContext,
         name = appContext.getDatabasePath("project-ledger.db").absolutePath
-    ).setDriver(BundledSQLiteDriver()).build()
+    ).setDriver(BundledSQLiteDriver())
+        .fallbackToDestructiveMigration(dropAllTables = true)
+        .build()
     preferences = PreferenceDataStoreFactory.createWithPath(
         produceFile = { appContext.filesDir.resolve("project-ledger.preferences_pb").absolutePath.toPath() }
     )

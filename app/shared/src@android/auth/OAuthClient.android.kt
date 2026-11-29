@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import co.ke.xently.expense.tracker.data.AuthTokenStore
 import co.ke.xently.expense.tracker.data.requireAndroidPreferences
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -20,6 +21,7 @@ import net.openid.appauth.AuthorizationRequest
 import net.openid.appauth.AuthorizationResponse
 import net.openid.appauth.AuthorizationService
 import net.openid.appauth.AuthorizationServiceConfiguration
+import net.openid.appauth.EndSessionRequest
 import net.openid.appauth.ResponseTypeValues
 import org.koin.core.module.Module
 import org.koin.dsl.module
@@ -200,9 +202,27 @@ private class AndroidAppAuthClient(
     }
 
     override suspend fun signOut() {
+        val authState = readAuthState()
+        val idToken = authState.idToken
+        val serviceConfig = authState.authorizationServiceConfiguration
+            ?: runCatching { fetchServiceConfig() }.getOrNull()
         writeAuthState(null)
         tokenStore.clear()
         sessionState.value = OAuthSessionState.SignedOut
+        if (serviceConfig?.endSessionEndpoint != null) {
+            try {
+                val endSessionRequest = EndSessionRequest.Builder(serviceConfig)
+                    .setIdTokenHint(idToken)
+                    .setPostLogoutRedirectUri(ANDROID_REDIRECT_URI.toUri())
+                    .build()
+                val intent = authService.getEndSessionRequestIntent(endSessionRequest)
+                authLauncher.launchAuthorization(intent)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Throwable) {
+                // Local session is already cleared; ignore end-session browser errors.
+            }
+        }
     }
 
     private suspend fun fetchServiceConfig(): AuthorizationServiceConfiguration =

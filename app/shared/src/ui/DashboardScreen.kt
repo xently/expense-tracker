@@ -70,35 +70,31 @@ import co.ke.xently.expense.tracker.theme.ExpenseTrackerTheme
 import co.ke.xently.expense.tracker.theme.Icons
 import co.ke.xently.expense.tracker.viewmodel.NavigationTab
 import co.ke.xently.expense.tracker.viewmodel.ProjectWorkspaceEvent
-import co.ke.xently.expense.tracker.viewmodel.ProjectWorkspaceState
 import org.jetbrains.compose.resources.stringResource
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun DashboardScreen(
-    state: ProjectWorkspaceState,
-    onEvent: (ProjectWorkspaceEvent) -> Unit
-) {
+internal fun DashboardScreen() {
+    val state = LocalWorkspaceState.current
+    val onEvent = LocalWorkspaceEventHandler.current
     val showWebRefreshAction = getPlatform().name == "Web"
     if (showWebRefreshAction) {
-        DashboardContent(state, onEvent, showWebRefreshAction = true)
+        DashboardContent(showWebRefreshAction = true)
     } else {
         PullToRefreshBox(
             isRefreshing = state.isRefreshing,
             onRefresh = { onEvent(ProjectWorkspaceEvent.Refresh) },
             modifier = Modifier.fillMaxSize()
         ) {
-            DashboardContent(state, onEvent, showWebRefreshAction = false)
+            DashboardContent(showWebRefreshAction = false)
         }
     }
 }
 
 @Composable
-private fun DashboardContent(
-    state: ProjectWorkspaceState,
-    onEvent: (ProjectWorkspaceEvent) -> Unit,
-    showWebRefreshAction: Boolean
-) {
+private fun DashboardContent(showWebRefreshAction: Boolean) {
+    val state = LocalWorkspaceState.current
+    val onEvent = LocalWorkspaceEventHandler.current
     val (numPartners, dotSeparatedPartners) = remember(state.partners) {
         state.partners.size to state.partners.joinToString(" · ") { it.name }
     }
@@ -389,12 +385,16 @@ private fun CategorySpendRow(
 @PreviewScreenSizes
 @Composable
 private fun DashboardScreenPreview() {
-    ExpenseTrackerTheme { DashboardScreen(previewWorkspaceState) {} }
+    ExpenseTrackerTheme {
+        ProvideWorkspaceLocals(previewWorkspaceState) { DashboardScreen() }
+    }
 }
 
 @Preview(name = "Empty project")
 @PreviewLightDark
 @Composable
 private fun EmptyDashboardScreenPreview() {
-    ExpenseTrackerTheme { DashboardScreen(previewEmptyWorkspaceState) {} }
+    ExpenseTrackerTheme {
+        ProvideWorkspaceLocals(previewEmptyWorkspaceState) { DashboardScreen() }
+    }
 }

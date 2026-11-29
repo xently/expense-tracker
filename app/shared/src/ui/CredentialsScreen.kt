@@ -28,10 +28,9 @@ import co.ke.xently.expense.tracker.viewmodel.ProjectWorkspaceState
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
-internal fun CredentialsScreen(
-    state: ProjectWorkspaceState,
-    onEvent: (ProjectWorkspaceEvent) -> Unit
-) {
+internal fun CredentialsScreen() {
+    val state = LocalWorkspaceState.current
+    val onEvent = LocalWorkspaceEventHandler.current
     Column(
         Modifier
             .fillMaxSize()
@@ -61,12 +60,16 @@ internal fun CredentialsScreen(
 @PreviewScreenSizes
 @Composable
 private fun CredentialsScreenPreview() {
-    ExpenseTrackerTheme { CredentialsScreen(ProjectWorkspaceState(), {}) }
+    ExpenseTrackerTheme {
+        ProvideWorkspaceLocals { CredentialsScreen() }
+    }
 }
 
 @Preview(name = "Connecting")
 @PreviewLightDark
 @Composable
 private fun ConnectingCredentialsScreenPreview() {
-    ExpenseTrackerTheme { CredentialsScreen(ProjectWorkspaceState(isLoading = true), {}) }
+    ExpenseTrackerTheme {
+        ProvideWorkspaceLocals(ProjectWorkspaceState(isLoading = true)) { CredentialsScreen() }
+    }
 }

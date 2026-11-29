@@ -111,8 +111,39 @@ final class SwiftAppAuthProvider: NSObject, IosOAuthProvider {
         }
     }
 
-    func signOut() {
+    func signOut(callback: @escaping () -> Void) {
+        let idToken = authState?.lastTokenResponse?.idToken
+        let config = authState?.lastAuthorizationResponse.request.configuration
         saveAuthState(nil)
+        guard let config,
+              config.endSessionEndpoint != nil,
+              let redirectURL = URL(string: "co.ke.xently.expense.tracker://oauth2redirect") else {
+            callback()
+            return
+        }
+        let request = OIDEndSessionRequest(
+            configuration: config,
+            idTokenHint: idToken ?? "",
+            postLogoutRedirectURL: redirectURL,
+            additionalParameters: nil
+        )
+        DispatchQueue.main.async {
+            guard let rootVC = UIApplication.shared.connectedScenes
+                .compactMap({ $0 as? UIWindowScene })
+                .flatMap({ $0.windows })
+                .first(where: { $0.isKeyWindow })?.rootViewController,
+                  let externalUserAgent = OIDExternalUserAgentIOS(presenting: rootVC) else {
+                callback()
+                return
+            }
+            self.currentAuthorizationFlow = OIDAuthorizationService.present(
+                request,
+                externalUserAgent: externalUserAgent
+            ) { _, _ in
+                self.currentAuthorizationFlow = nil
+                callback()
+            }
+        }
     }
 }
 

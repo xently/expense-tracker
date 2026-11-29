@@ -90,7 +90,6 @@ import co.ke.xently.expense.tracker.theme.ExpenseTrackerTheme
 import co.ke.xently.expense.tracker.theme.Icons
 import co.ke.xently.expense.tracker.viewmodel.NavigationTab
 import co.ke.xently.expense.tracker.viewmodel.ProjectWorkspaceEvent
-import co.ke.xently.expense.tracker.viewmodel.ProjectWorkspaceState
 import co.ke.xently.expense.tracker.viewmodel.ThemePreference
 import co.ke.xently.expense.tracker.viewmodel.WorkspaceIssue
 import co.ke.xently.expense.tracker.viewmodel.WorkspaceMessage
@@ -115,11 +114,9 @@ internal fun usesPermanentNavigationDrawer(width: Dp): Boolean =
     width >= ExpandedNavigationWidthDp.dp
 
 @Composable
-internal fun WorkspaceScaffold(
-    state: ProjectWorkspaceState,
-    backStack: NavBackStack<NavKey>,
-    onEvent: (ProjectWorkspaceEvent) -> Unit
-) {
+internal fun WorkspaceScaffold(backStack: NavBackStack<NavKey>) {
+    val state = LocalWorkspaceState.current
+    val onEvent = LocalWorkspaceEventHandler.current
     var showOverflowMenu by remember { mutableStateOf(false) }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
@@ -158,9 +155,7 @@ internal fun WorkspaceScaffold(
                     )
                 }
                 WorkspaceScaffoldLayout(
-                    state = state,
                     backStack = backStack,
-                    onEvent = onEvent,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight(),
@@ -193,9 +188,7 @@ internal fun WorkspaceScaffold(
                 modifier = Modifier.fillMaxSize()
             ) {
                 WorkspaceScaffoldLayout(
-                    state = state,
                     backStack = backStack,
-                    onEvent = onEvent,
                     showBottomNavigation = state.phase == WorkspacePhase.PROJECT,
                     showNavigationButton = state.phase == WorkspacePhase.PROJECT,
                     snackbarHostState = snackbarHostState,
@@ -210,9 +203,7 @@ internal fun WorkspaceScaffold(
 
 @Composable
 private fun WorkspaceScaffoldLayout(
-    state: ProjectWorkspaceState,
     backStack: NavBackStack<NavKey>,
-    onEvent: (ProjectWorkspaceEvent) -> Unit,
     modifier: Modifier = Modifier,
     showBottomNavigation: Boolean,
     showNavigationButton: Boolean,
@@ -221,12 +212,12 @@ private fun WorkspaceScaffoldLayout(
     showOverflowMenu: Boolean,
     onOverflowMenuChange: (Boolean) -> Unit
 ) {
+    val state = LocalWorkspaceState.current
+    val onEvent = LocalWorkspaceEventHandler.current
     Scaffold(
         modifier = modifier,
         topBar = {
             WorkspaceTopBar(
-                state = state,
-                onEvent = onEvent,
                 showNavigationButton = showNavigationButton,
                 onOpenNavigation = onOpenNavigation,
                 showOverflowMenu = showOverflowMenu,
@@ -274,36 +265,36 @@ private fun WorkspaceScaffoldLayout(
         ) {
             if (state.isLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
             when (state.phase) {
-                WorkspacePhase.CREDENTIALS -> CredentialsScreen(state, onEvent)
-                WorkspacePhase.REGISTRATION -> RegistrationScreen(state, onEvent)
-                WorkspacePhase.PROJECTS -> ProjectsScreen(state, onEvent)
+                WorkspacePhase.CREDENTIALS -> CredentialsScreen()
+                WorkspacePhase.REGISTRATION -> RegistrationScreen()
+                WorkspacePhase.PROJECTS -> ProjectsScreen()
                 WorkspacePhase.PROJECT -> NavDisplay(
                     backStack = backStack,
                     onBack = { if (backStack.size > 1) backStack.removeLastOrNull() },
                     entryProvider = { key ->
                         when (key) {
                             WorkspaceDestination.Dashboard -> NavEntry(key) {
-                                DashboardScreen(state, onEvent)
+                                DashboardScreen()
                             }
 
                             WorkspaceDestination.Expenses -> NavEntry(key) {
-                                ExpensesScreen(state, onEvent)
+                                ExpensesScreen()
                             }
 
                             WorkspaceDestination.Partners -> NavEntry(key) {
-                                PartnerLedgersScreen(state, onEvent)
+                                PartnerLedgersScreen()
                             }
 
                             WorkspaceDestination.Settlement -> NavEntry(key) {
-                                RevenueSplitScreen(state, onEvent)
+                                RevenueSplitScreen()
                             }
 
                             WorkspaceDestination.Notifications -> NavEntry(key) { NotificationsScreen() }
                             WorkspaceDestination.Invitations -> NavEntry(key) {
-                                InvitationsScreen(state, onEvent)
+                                InvitationsScreen()
                             }
 
-                            else -> NavEntry(key) { DashboardScreen(state, onEvent) }
+                            else -> NavEntry(key) { DashboardScreen() }
                         }
                     }
                 )
@@ -314,13 +305,13 @@ private fun WorkspaceScaffoldLayout(
 
 @Composable
 private fun WorkspaceTopBar(
-    state: ProjectWorkspaceState,
-    onEvent: (ProjectWorkspaceEvent) -> Unit,
     showNavigationButton: Boolean,
     onOpenNavigation: () -> Unit,
     showOverflowMenu: Boolean,
     onOverflowMenuChange: (Boolean) -> Unit
 ) {
+    val state = LocalWorkspaceState.current
+    val onEvent = LocalWorkspaceEventHandler.current
     val navigationMenuLabel = stringResource(Res.string.navigation_menu)
     val moreActionsLabel = stringResource(Res.string.more_actions)
     TopAppBar(
@@ -591,9 +582,10 @@ private fun issueLabel(issue: WorkspaceIssue): String = when (issue) {
     WorkspaceIssue.ProjectRequired -> stringResource(Res.string.project_required)
     WorkspaceIssue.ProfileRequired -> stringResource(Res.string.profile_required)
     WorkspaceIssue.PayoutValuesRequired -> stringResource(Res.string.payout_values_required)
-    is WorkspaceIssue.RequestFailed -> issue.statusCode?.let {
-        stringResource(Res.string.request_failed, it.toString())
-    } ?: stringResource(Res.string.request_unavailable)
+    is WorkspaceIssue.RequestFailed -> issue.message?.takeIf { it.isNotBlank() }
+        ?: issue.statusCode?.let {
+            stringResource(Res.string.request_failed, it.toString())
+        } ?: stringResource(Res.string.request_unavailable)
 }
 
 @Composable

@@ -12,12 +12,14 @@ import co.ke.xently.expense.tracker.model.ProjectMembership
 import co.ke.xently.expense.tracker.model.ProjectUser
 import co.ke.xently.expense.tracker.model.RegistrationRequest
 import co.ke.xently.expense.tracker.model.RespondToInvitationRequest
+import co.ke.xently.expense.tracker.model.ServerEvent
 import co.ke.xently.expense.tracker.model.TranchePayment
 import co.ke.xently.expense.tracker.server.repository.InvitationResponseStatus
 import co.ke.xently.expense.tracker.server.repository.InviteStatus
 import co.ke.xently.expense.tracker.server.repository.ProjectRepository
 import co.ke.xently.expense.tracker.server.repository.RegistrationStatus
 import co.ke.xently.expense.tracker.server.repository.normalizeExpenseCategories
+import co.ke.xently.expense.tracker.server.sse.EventBroadcaster
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.auth.oidc.OidcToken
@@ -29,13 +31,18 @@ import io.ktor.server.routing.delete
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.route
+import io.ktor.server.sse.sse
+import io.ktor.sse.ServerSentEvent
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.supervisorScope
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.parseOrNull
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import java.security.MessageDigest
 import kotlin.time.Clock
 import kotlin.uuid.Uuid
@@ -52,7 +59,10 @@ data class ProjectRevenueSplitRequest(
     val harvestOperationsExpenses: Double
 )
 
-fun Route.projectRoutes(projectRepository: ProjectRepository) {
+fun Route.projectRoutes(
+    projectRepository: ProjectRepository,
+    eventBroadcaster: EventBroadcaster = EventBroadcaster()
+) {
     route("/api/v1") {
         post("/me/profile") {
             val authenticatedUser = call.authenticatedUser()
@@ -63,10 +73,16 @@ fun Route.projectRoutes(projectRepository: ProjectRepository) {
             val request = call.receive<RegistrationRequest>()
             val username = request.username.trim().lowercase()
             val displayName = request.displayName.trim()
-            if (!username.matches(Regex("[a-z0-9_][a-z0-9_-]{2,31}")) || displayName.isBlank()) {
+            if (username.isBlank()) {
                 return@post call.respond(
                     HttpStatusCode.BadRequest,
-                    mapOf("error" to "Username must be 3-32 characters; display name is required")
+                    mapOf("error" to "Username is required")
+                )
+            }
+            if (displayName.isBlank()) {
+                return@post call.respond(
+                    HttpStatusCode.BadRequest,
+                    mapOf("error" to "Display name is required")
                 )
             }
             val result = projectRepository.registerUser(
@@ -104,8 +120,7 @@ fun Route.projectRoutes(projectRepository: ProjectRepository) {
             val defaultUsername = user.preferredUsername?.trim()?.lowercase()
             val defaultDisplayName = user.displayName?.trim()
             if (
-                defaultUsername != null &&
-                defaultUsername.matches(Regex("[a-z0-9_][a-z0-9_-]{2,31}")) &&
+                !defaultUsername.isNullOrBlank() &&
                 !defaultDisplayName.isNullOrBlank()
             ) {
                 val registration = projectRepository.registerUser(
@@ -369,12 +384,11 @@ fun Route.projectRoutes(projectRepository: ProjectRepository) {
                     mapOf("error" to "Title and a positive finite amount are required")
                 )
             }
-            val transactionDate =
-                runCatching { LocalDate.parse(request.transactionDate) }.getOrNull()
-                    ?: return@post call.respond(
-                        HttpStatusCode.BadRequest,
-                        mapOf("error" to "Transaction date must be YYYY-MM-DD")
-                    )
+            val transactionDate = LocalDate.parseOrNull(request.transactionDate)
+                ?: return@post call.respond(
+                    HttpStatusCode.BadRequest,
+                    mapOf("error" to "Transaction date must be YYYY-MM-DD")
+                )
             val projectMembers = projectRepository.getMemberships(
                 projectId = projectId,
                 userId = user.id
@@ -436,6 +450,12 @@ fun Route.projectRoutes(projectRepository: ProjectRepository) {
                 HttpStatusCode.Forbidden,
                 mapOf("error" to "Project access changed; retry the request")
             )
+            eventBroadcaster.broadcast(
+                ServerEvent.ExpenseCreated(
+                    expense = saved,
+                    projectId = projectId,
+                )
+            )
             call.respond(HttpStatusCode.Created, saved)
         }
 
@@ -460,8 +480,17 @@ fun Route.projectRoutes(projectRepository: ProjectRepository) {
                     HttpStatusCode.NotFound,
                     mapOf("error" to "Project not found")
                 )
-            if (deleted) call.respond(HttpStatusCode.OK, mapOf("deleted" to true))
-            else call.respond(HttpStatusCode.NotFound, mapOf("error" to "Expense not found"))
+            if (deleted) {
+                eventBroadcaster.broadcast(
+                    ServerEvent.ExpenseDeleted(
+                        expenseId = expenseId,
+                        projectId = projectId,
+                    )
+                )
+                call.respond(HttpStatusCode.OK, mapOf("deleted" to true))
+            } else {
+                call.respond(HttpStatusCode.NotFound, mapOf("error" to "Expense not found"))
+            }
         }
 
         get("/projects/{projectId}/tranches") {
@@ -507,7 +536,7 @@ fun Route.projectRoutes(projectRepository: ProjectRepository) {
                     mapOf("error" to "Partners can only record their own contributions")
                 )
             }
-            val paymentDate = runCatching { LocalDate.parse(request.paymentDate) }.getOrNull()
+            val paymentDate = LocalDate.parseOrNull(request.paymentDate)
                 ?: return@post call.respond(
                     HttpStatusCode.BadRequest,
                     mapOf("error" to "Payment date must be YYYY-MM-DD")
@@ -521,12 +550,39 @@ fun Route.projectRoutes(projectRepository: ProjectRepository) {
                 referenceNumber = request.referenceNumber,
                 createdAtEpochMs = System.currentTimeMillis()
             )
-            val saved = projectRepository.createTranche(projectId, user.id, payment)
-                ?: return@post call.respond(
-                    HttpStatusCode.NotFound,
-                    mapOf("error" to "Project not found")
+            val saved = projectRepository.createTranche(
+                projectId = projectId,
+                userId = user.id,
+                payment = payment
+            ) ?: return@post call.respond(
+                HttpStatusCode.NotFound,
+                mapOf("error" to "Project not found")
+            )
+            eventBroadcaster.broadcast(
+                ServerEvent.TranchePaymentRecorded(
+                    payment = saved,
+                    projectId = projectId,
                 )
+            )
             call.respond(HttpStatusCode.Created, saved)
+        }
+
+        sse("/projects/{projectId}/events/stream") {
+            val user = call.authenticatedUser() ?: return@sse
+            val projectId = call.parameters["projectId"]?.let(Uuid::parseOrNull) ?: return@sse
+            projectRepository.getProjectForMember(projectId = projectId, userId = user.id)
+                ?: return@sse
+            val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+            try {
+                send(ServerSentEvent(data = """{"status":"connected"}""", event = "Connected"))
+                eventBroadcaster.events.filter { it.projectId == projectId }.collect { event ->
+                    val eventName = event::class.simpleName ?: "ServerEvent"
+                    val eventData = json.encodeToString(ServerEvent.serializer(), event)
+                    send(ServerSentEvent(data = eventData, event = eventName))
+                }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+            }
         }
 
         get("/projects/{projectId}/dashboard") {
@@ -540,30 +596,43 @@ fun Route.projectRoutes(projectRepository: ProjectRepository) {
                     HttpStatusCode.BadRequest,
                     mapOf("error" to "Project id is required")
                 )
-            val members = projectRepository.getMemberships(projectId, user.id)
-                ?: return@get call.respond(
-                    HttpStatusCode.NotFound,
-                    mapOf("error" to "Project not found")
+            supervisorScope {
+                val members = projectRepository.getMemberships(
+                    userId = user.id,
+                    projectId = projectId,
+                ) ?: return@supervisorScope call.respond(
+                    status = HttpStatusCode.NotFound,
+                    message = mapOf("error" to "Project not found")
                 )
-            val expenses =
-                projectRepository.getExpenses(projectId = projectId, userId = user.id).orEmpty()
-            val tranches =
-                projectRepository.getTranches(projectId = projectId, userId = user.id).orEmpty()
-            val partners = members.map { (_, profile) ->
-                Partner(id = profile.id, name = profile.displayName, email = profile.email)
+                val expenses = async {
+                    projectRepository.getExpenses(
+                        projectId = projectId,
+                        userId = user.id
+                    ).orEmpty()
+                }
+                val tranches = async {
+                    projectRepository.getTranches(
+                        projectId = projectId,
+                        userId = user.id
+                    ).orEmpty()
+                }
+                val partners = members.map { (_, profile) ->
+                    Partner(id = profile.id, name = profile.displayName, email = profile.email)
+                }
+                val date =
+                    call.request.queryParameters["asOfDate"]?.let(LocalDate::parseOrNull)
+                        ?: Clock.System.now()
+                            .toLocalDateTime(TimeZone.currentSystemDefault()).date
+                call.respond(
+                    LedgerCalculator.computeDashboardSummary(
+                        expenses = expenses.await(),
+                        tranches = tranches.await(),
+                        notifications = emptyList(),
+                        partners = partners,
+                        asOfDate = date
+                    )
+                )
             }
-            val date =
-                call.request.queryParameters["asOfDate"]?.let(LocalDate::parseOrNull)
-                    ?: Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
-            call.respond(
-                LedgerCalculator.computeDashboardSummary(
-                    expenses = expenses,
-                    tranches = tranches,
-                    notifications = emptyList(),
-                    partners = partners,
-                    asOfDate = date
-                )
-            )
         }
 
         post("/projects/{projectId}/revenue-split") {

@@ -28,16 +28,22 @@ import co.ke.xently.expense.tracker.model.ProjectMemberRole
 import co.ke.xently.expense.tracker.model.ProjectMembership
 import co.ke.xently.expense.tracker.model.ProjectUser
 import co.ke.xently.expense.tracker.model.SeasonRevenueCalculation
+import co.ke.xently.expense.tracker.model.ServerEvent
 import co.ke.xently.expense.tracker.model.TranchePayment
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 import kotlin.uuid.Uuid
 
 enum class WorkspacePhase {
@@ -80,7 +86,7 @@ sealed interface WorkspaceIssue {
     data object ProjectRequired : WorkspaceIssue
     data object ProfileRequired : WorkspaceIssue
     data object PayoutValuesRequired : WorkspaceIssue
-    data class RequestFailed(val statusCode: Int?) : WorkspaceIssue
+    data class RequestFailed(val statusCode: Int?, val message: String? = null) : WorkspaceIssue
 }
 
 data class ProjectWorkspaceState(
@@ -189,6 +195,9 @@ class ProjectWorkspaceViewModel(
     val state: StateFlow<ProjectWorkspaceState>
         field = MutableStateFlow(ProjectWorkspaceState())
 
+    private var snapshotObservationJob: Job? = null
+    private var sseSubscriptionJob: Job? = null
+
     init {
         themePreferenceStore?.let { store ->
             viewModelScope.launch {
@@ -271,9 +280,11 @@ class ProjectWorkspaceViewModel(
             }
 
             ProjectWorkspaceEvent.Disconnect -> {
+                stopProjectRealtimeSync()
                 viewModelScope.launch {
                     tokenStore.clear()
                     api.clearAuthCache()
+                    runCatching { cache.clearAll() }
                     oauthClient?.signOut()
                 }
                 state.value =
@@ -412,11 +423,106 @@ class ProjectWorkspaceViewModel(
                 activeForm = null
             )
         }
+        startProjectRealtimeSync(projectId)
         launchRequest { loadProjectData(projectId) }
     }
 
+    private fun startProjectRealtimeSync(projectId: Uuid) {
+        snapshotObservationJob?.cancel()
+        snapshotObservationJob = viewModelScope.launch {
+            cache.observe(projectId).collect { snapshot ->
+                if (snapshot == null) return@collect
+                state.update { current ->
+                    if (current.selectedProjectId != projectId) current else current.copy(
+                        memberships = snapshot.members.map { it.membership to it.user },
+                        expenses = snapshot.expenses.sortedByDescending(Expense::transactionDate),
+                        tranches = snapshot.tranches,
+                        phase = WorkspacePhase.PROJECT
+                    )
+                }
+            }
+        }
+        sseSubscriptionJob?.cancel()
+        sseSubscriptionJob = viewModelScope.launch {
+            while (isActive) {
+                try {
+                    api.observeProjectEvents(projectId).collect { event ->
+                        applyServerEventToCache(projectId = projectId, event = event)
+                    }
+                    break
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Throwable) {
+                    if (failure is ApiException && failure.statusCode in listOf(401, 403, 404)) {
+                        break
+                    }
+                    delay(3.seconds)
+                }
+            }
+        }
+    }
+
+    private fun stopProjectRealtimeSync() {
+        snapshotObservationJob?.cancel()
+        snapshotObservationJob = null
+        sseSubscriptionJob?.cancel()
+        sseSubscriptionJob = null
+    }
+
+    private suspend fun applyServerEventToCache(projectId: Uuid, event: ServerEvent) {
+        val currentState = state.value
+        val existing = try {
+            cache.read(projectId)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Throwable) {
+            null
+        } ?: currentState.selectedProject?.takeIf { it.id == projectId }?.let { project ->
+            CachedProjectSnapshot(
+                project = project,
+                members = currentState.memberships.map { (membership, user) ->
+                    CachedProjectMember(membership = membership, user = user)
+                },
+                expenses = currentState.expenses,
+                tranches = currentState.tranches
+            )
+        } ?: return
+
+        val updated = when (event) {
+            is ServerEvent.ExpenseCreated -> {
+                val mergedExpenses = (existing.expenses.filterNot { it.id == event.expense.id } + event.expense)
+                    .sortedByDescending(Expense::transactionDate)
+                existing.copy(expenses = mergedExpenses)
+            }
+
+            is ServerEvent.ExpenseDeleted -> {
+                existing.copy(expenses = existing.expenses.filterNot { it.id == event.expenseId })
+            }
+
+            is ServerEvent.TranchePaymentRecorded -> {
+                val mergedTranches = listOf(event.payment) +
+                    existing.tranches.filterNot { it.id == event.payment.id }
+                existing.copy(tranches = mergedTranches)
+            }
+
+            is ServerEvent.NotificationDispatched -> existing
+        }
+
+        try {
+            cache.write(updated)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Throwable) {
+            // Ignore transient local DB write errors for background SSE events.
+        }
+    }
+
     private suspend fun loadProjectData(projectId: Uuid) {
-        val current = state.value
+        if (snapshotObservationJob == null || state.value.selectedProjectId == projectId) {
+            if (snapshotObservationJob?.isActive != true) {
+                startProjectRealtimeSync(projectId)
+            }
+        }
         val cached = try {
             cache.read(projectId)
         } catch (cancelled: CancellationException) {
@@ -428,7 +534,7 @@ class ProjectWorkspaceViewModel(
             state.update {
                 if (it.selectedProjectId != projectId) it else it.copy(
                     memberships = cached.members.map { member -> member.membership to member.user },
-                    expenses = cached.expenses,
+                    expenses = cached.expenses.sortedByDescending(Expense::transactionDate),
                     tranches = cached.tranches,
                     phase = WorkspacePhase.PROJECT
                 )
@@ -437,15 +543,32 @@ class ProjectWorkspaceViewModel(
         val members = api.getMembers(projectId = projectId)
         val expenses = api.getExpenses(projectId = projectId)
         val tranches = api.getTranches(projectId = projectId)
+        val project = state.value.projects.firstOrNull { it.id == projectId } ?: cached?.project
+        if (project != null) {
+            val snapshot = CachedProjectSnapshot(
+                project = project,
+                members = members.map { member ->
+                    CachedProjectMember(membership = member.membership, user = member.user)
+                },
+                expenses = expenses.sortedByDescending(Expense::transactionDate),
+                tranches = tranches
+            )
+            try {
+                cache.write(snapshot)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Throwable) {
+                // Fall back to direct state update below if cache write fails.
+            }
+        }
         state.update {
             if (it.selectedProjectId != projectId) it else it.copy(
                 memberships = members.map { member -> member.membership to member.user },
-                expenses = expenses,
+                expenses = expenses.sortedByDescending(Expense::transactionDate),
                 tranches = tranches,
                 phase = WorkspacePhase.PROJECT,
             )
         }
-        saveSnapshot(projectId = projectId)
     }
 
     private fun invitePartner(username: String) {
@@ -576,7 +699,16 @@ class ProjectWorkspaceViewModel(
     private fun refresh() {
         val current = state.value
         if (current.profile == null || current.isRefreshing) return
-        launchRequest(isRefreshing = true) { loadWorkspace() }
+        launchRequest(isRefreshing = true) {
+            try {
+                cache.clearAll()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Throwable) {
+                // Continue refresh even if local cache clearance fails.
+            }
+            loadWorkspace()
+        }
     }
 
     private fun calculateRevenueSplit() {
@@ -622,6 +754,7 @@ class ProjectWorkspaceViewModel(
                 throw cancelled
             } catch (failure: Throwable) {
                 if (failure is ApiException && failure.statusCode == 401) {
+                    stopProjectRealtimeSync()
                     tokenStore.clear()
                     api.clearAuthCache()
                     state.update {
@@ -632,7 +765,10 @@ class ProjectWorkspaceViewModel(
                         )
                     }
                 } else {
-                    val issue = WorkspaceIssue.RequestFailed((failure as? ApiException)?.statusCode)
+                    val issue = WorkspaceIssue.RequestFailed(
+                        statusCode = (failure as? ApiException)?.statusCode,
+                        message = (failure as? ApiException)?.message ?: failure.message
+                    )
                     state.update { it.copy(error = issue) }
                 }
             } finally {

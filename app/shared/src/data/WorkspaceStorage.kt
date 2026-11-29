@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlin.uuid.Uuid
@@ -52,14 +53,20 @@ interface ProjectSnapshotDao {
     @Query("SELECT * FROM project_snapshots WHERE projectId = :projectId")
     suspend fun get(projectId: Uuid): ProjectSnapshotEntity?
 
+    @Query("SELECT * FROM project_snapshots WHERE projectId = :projectId")
+    fun observe(projectId: Uuid): Flow<ProjectSnapshotEntity?>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun save(snapshot: ProjectSnapshotEntity)
 
     @Query("DELETE FROM project_snapshots WHERE projectId = :projectId")
     suspend fun delete(projectId: Uuid)
+
+    @Query("DELETE FROM project_snapshots")
+    suspend fun clearAll()
 }
 
-@Database(entities = [ProjectSnapshotEntity::class], version = 1, exportSchema = false)
+@Database(entities = [ProjectSnapshotEntity::class], version = 2, exportSchema = false)
 @ConstructedBy(ProjectWorkspaceDatabaseConstructor::class)
 abstract class ProjectWorkspaceDatabase : RoomDatabase() {
     abstract fun projectSnapshotDao(): ProjectSnapshotDao
@@ -69,15 +76,24 @@ expect object ProjectWorkspaceDatabaseConstructor :
     RoomDatabaseConstructor<ProjectWorkspaceDatabase>
 
 interface WorkspaceCache {
+    fun observe(projectId: Uuid): Flow<CachedProjectSnapshot?>
     suspend fun read(projectId: Uuid): CachedProjectSnapshot?
     suspend fun write(snapshot: CachedProjectSnapshot)
     suspend fun clear(projectId: Uuid)
+    suspend fun clearAll()
 }
 
 class RoomWorkspaceCache(
     private val dao: ProjectSnapshotDao,
     private val json: Json = Json { ignoreUnknownKeys = true }
 ) : WorkspaceCache {
+    override fun observe(projectId: Uuid): Flow<CachedProjectSnapshot?> =
+        dao.observe(projectId).map { entity ->
+            entity?.let {
+                runCatching { json.decodeFromString<CachedProjectSnapshot>(it.snapshotJson) }.getOrNull()
+            }
+        }
+
     override suspend fun read(projectId: Uuid): CachedProjectSnapshot? =
         dao.get(projectId)?.let { json.decodeFromString<CachedProjectSnapshot>(it.snapshotJson) }
 
@@ -86,12 +102,23 @@ class RoomWorkspaceCache(
     }
 
     override suspend fun clear(projectId: Uuid) = dao.delete(projectId)
+
+    override suspend fun clearAll() = dao.clearAll()
 }
 
 class DataStoreWorkspaceCache(
     private val dataStore: DataStore<Preferences>,
     private val json: Json = Json { ignoreUnknownKeys = true }
 ) : WorkspaceCache {
+    override fun observe(projectId: Uuid): Flow<CachedProjectSnapshot?> {
+        val key = stringPreferencesKey("project.snapshot.$projectId")
+        return dataStore.data.map { prefs ->
+            prefs[key]?.let {
+                runCatching { json.decodeFromString<CachedProjectSnapshot>(it) }.getOrNull()
+            }
+        }
+    }
+
     override suspend fun read(projectId: Uuid): CachedProjectSnapshot? {
         val key = stringPreferencesKey("project.snapshot.$projectId")
         return dataStore.data.first()[key]?.let { json.decodeFromString<CachedProjectSnapshot>(it) }
@@ -106,19 +133,35 @@ class DataStoreWorkspaceCache(
         val key = stringPreferencesKey("project.snapshot.$projectId")
         dataStore.edit { it.remove(key) }
     }
+
+    override suspend fun clearAll() {
+        dataStore.edit { prefs ->
+            prefs.asMap().keys
+                .filter { it.name.startsWith("project.snapshot.") }
+                .forEach { key -> prefs.remove(key) }
+        }
+    }
 }
 
 class InMemoryWorkspaceCache(initialSnapshots: List<CachedProjectSnapshot> = emptyList()) :
     WorkspaceCache {
-    private val snapshots = initialSnapshots.associateBy { it.project.id }.toMutableMap()
+    private val snapshots = MutableStateFlow(initialSnapshots.associateBy { it.project.id })
 
-    override suspend fun read(projectId: Uuid): CachedProjectSnapshot? = snapshots[projectId]
+    override fun observe(projectId: Uuid): Flow<CachedProjectSnapshot?> =
+        snapshots.map { it[projectId] }
+
+    override suspend fun read(projectId: Uuid): CachedProjectSnapshot? = snapshots.value[projectId]
+
     override suspend fun write(snapshot: CachedProjectSnapshot) {
-        snapshots[snapshot.project.id] = snapshot
+        snapshots.update { it + (snapshot.project.id to snapshot) }
     }
 
     override suspend fun clear(projectId: Uuid) {
-        snapshots.remove(projectId)
+        snapshots.update { it - projectId }
+    }
+
+    override suspend fun clearAll() {
+        snapshots.value = emptyMap()
     }
 }
 

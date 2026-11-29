@@ -27,6 +27,7 @@ import co.ke.xently.expense.tracker.model.ProjectMemberRole
 import co.ke.xently.expense.tracker.model.ProjectMembership
 import co.ke.xently.expense.tracker.model.ProjectUser
 import co.ke.xently.expense.tracker.model.SeasonRevenueCalculation
+import co.ke.xently.expense.tracker.model.ServerEvent
 import co.ke.xently.expense.tracker.model.TranchePayment
 import co.ke.xently.expense.tracker.viewmodel.NavigationTab
 import co.ke.xently.expense.tracker.viewmodel.ProjectWorkspaceEvent
@@ -38,10 +39,14 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.datetime.LocalDate
 import kotlin.test.AfterTest
@@ -179,14 +184,14 @@ class ProjectWorkspaceViewModelTest {
         }
         val viewModel = ProjectWorkspaceViewModel(api)
         viewModel.onEvent(ProjectWorkspaceEvent.Connect(TOKEN))
-        assertEquals(WorkspaceIssue.RequestFailed(503), viewModel.state.value.error)
+        assertEquals(WorkspaceIssue.RequestFailed(503, "Unavailable"), viewModel.state.value.error)
 
         viewModel.onEvent(ProjectWorkspaceEvent.DismissMessage)
         assertNull(viewModel.state.value.error)
 
         viewModel.onEvent(ProjectWorkspaceEvent.Refresh)
 
-        assertEquals(WorkspaceIssue.RequestFailed(503), viewModel.state.value.error)
+        assertEquals(WorkspaceIssue.RequestFailed(503, "Unavailable"), viewModel.state.value.error)
         assertFalse(viewModel.state.value.isRefreshing)
     }
 
@@ -211,6 +216,8 @@ class ProjectWorkspaceViewModelTest {
     fun cancellationDuringCacheReadIsNotReportedAsARequestFailure() {
         val api = FakeProjectApi().apply { projects += project(Uuid.generateV7()) }
         val cache = object : WorkspaceCache {
+            override fun observe(projectId: Uuid): Flow<CachedProjectSnapshot?> = emptyFlow()
+
             override suspend fun read(projectId: Uuid): CachedProjectSnapshot? {
                 throw CancellationException("cache read cancelled")
             }
@@ -218,6 +225,8 @@ class ProjectWorkspaceViewModelTest {
             override suspend fun write(snapshot: CachedProjectSnapshot) = Unit
 
             override suspend fun clear(projectId: Uuid) = Unit
+
+            override suspend fun clearAll() = Unit
         }
         val viewModel = ProjectWorkspaceViewModel(api, cache)
 
@@ -231,6 +240,8 @@ class ProjectWorkspaceViewModelTest {
     fun cancellationDuringCacheWriteIsNotReportedAsARequestFailure() {
         val api = FakeProjectApi().apply { projects += project(Uuid.generateV7()) }
         val cache = object : WorkspaceCache {
+            override fun observe(projectId: Uuid): Flow<CachedProjectSnapshot?> = emptyFlow()
+
             override suspend fun read(projectId: Uuid): CachedProjectSnapshot? = null
 
             override suspend fun write(snapshot: CachedProjectSnapshot) {
@@ -238,6 +249,8 @@ class ProjectWorkspaceViewModelTest {
             }
 
             override suspend fun clear(projectId: Uuid) = Unit
+
+            override suspend fun clearAll() = Unit
         }
         val viewModel = ProjectWorkspaceViewModel(api, cache)
         viewModel.onEvent(ProjectWorkspaceEvent.Connect(TOKEN))
@@ -478,7 +491,7 @@ class ProjectWorkspaceViewModelTest {
         viewModel.onEvent(ProjectWorkspaceEvent.Connect(TOKEN))
 
         assertEquals(listOf(cachedExpense.id), viewModel.state.value.expenses.map { it.id })
-        assertEquals(WorkspaceIssue.RequestFailed(503), viewModel.state.value.error)
+        assertEquals(WorkspaceIssue.RequestFailed(503, "Unavailable"), viewModel.state.value.error)
     }
 
     @Test
@@ -625,6 +638,102 @@ class ProjectWorkspaceViewModelTest {
         )
     }
 
+    @Test
+    fun sseEventUpdatesLocalCacheAndUiAutomatically() = runTest {
+        val projectId = PROJECT_ID
+        val project = project(projectId, "Planting Season")
+        val api = FakeProjectApi().apply {
+            projects += project
+        }
+        val cache = InMemoryWorkspaceCache()
+        val viewModel = ProjectWorkspaceViewModel(api, cache)
+
+        viewModel.onEvent(ProjectWorkspaceEvent.Connect(TOKEN))
+        assertEquals(0, viewModel.state.value.expenses.size)
+
+        val pushedExpense = Expense(
+            id = EXPENSE_ID,
+            title = "Top Dressing",
+            category = ExpenseCategory.FERTILIZER,
+            totalAmount = 6_000.0,
+            transactionDate = LocalDate(2026, 5, 20),
+            payingPartnerId = USER.id
+        )
+        api.projectEventsFlow.emit(
+            ServerEvent.ExpenseCreated(expense = pushedExpense, projectId = projectId)
+        )
+
+        assertEquals(listOf(pushedExpense), cache.read(projectId)?.expenses)
+        assertEquals(listOf(pushedExpense), viewModel.state.value.expenses)
+    }
+
+    @Test
+    fun refreshClearsLocalCacheBeforeRepopulatingFromBackend() = runTest {
+        val projectId = PROJECT_ID
+        val project = project(projectId, "Planting Season")
+        val staleExpense = Expense(
+            id = EXPENSE_ID,
+            title = "Stale Cached Expense",
+            category = ExpenseCategory.SEEDLINGS,
+            totalAmount = 1_500.0,
+            transactionDate = LocalDate(2026, 5, 1),
+            payingPartnerId = USER.id
+        )
+        val freshExpense = Expense(
+            id = Uuid.parse("01a20044-7326-74a6-80a9-3afe68aa4bff"),
+            title = "Fresh Server Expense",
+            category = ExpenseCategory.WEEDING,
+            totalAmount = 2_500.0,
+            transactionDate = LocalDate(2026, 5, 15),
+            payingPartnerId = USER.id
+        )
+        val api = FakeProjectApi().apply {
+            projects += project
+            expensesByProject[projectId] = listOf(freshExpense)
+        }
+        val cache = InMemoryWorkspaceCache(
+            listOf(
+                CachedProjectSnapshot(
+                    project = project,
+                    members = listOf(
+                        CachedProjectMember(
+                            ProjectMembership(projectId, USER.id, ProjectMemberRole.OWNER, 0),
+                            USER
+                        )
+                    ),
+                    expenses = listOf(staleExpense),
+                    tranches = emptyList()
+                )
+            )
+        )
+        val viewModel = ProjectWorkspaceViewModel(api, cache)
+        viewModel.onEvent(ProjectWorkspaceEvent.Connect(TOKEN))
+        assertEquals(listOf(freshExpense), viewModel.state.value.expenses)
+
+        val replacementExpense = freshExpense.copy(title = "Updated After Refresh")
+        api.expensesByProject[projectId] = listOf(replacementExpense)
+        viewModel.onEvent(ProjectWorkspaceEvent.Refresh)
+
+        assertEquals(listOf(replacementExpense), cache.read(projectId)?.expenses)
+        assertEquals(listOf(replacementExpense), viewModel.state.value.expenses)
+    }
+
+    @Test
+    fun backendErrorMessageIsPreservedInRequestFailedIssue() = runTest {
+        val api = FakeProjectApi().apply {
+            failRegisterWithMessage = "Username is already registered"
+            profileNotFound = true
+        }
+        val viewModel = ProjectWorkspaceViewModel(api)
+        viewModel.onEvent(ProjectWorkspaceEvent.Connect(TOKEN))
+        viewModel.onEvent(ProjectWorkspaceEvent.Register("taken.user", "Taken User"))
+
+        assertEquals(
+            WorkspaceIssue.RequestFailed(409, "Username is already registered"),
+            viewModel.state.value.error
+        )
+    }
+
     private class FakeOAuthClient(
         private val restoredToken: String? = null,
         private val signInResult: Result<String> = Result.success(TOKEN),
@@ -660,6 +769,8 @@ class ProjectWorkspaceViewModelTest {
         var failWithUnauthorized = false
         var profileNotFound = false
         var failRegisterWithConflict = false
+        var failRegisterWithMessage: String? = null
+        val projectEventsFlow = MutableSharedFlow<ServerEvent>()
         var lastExpenseProjectId: Uuid? = null
         var lastExpensePayload: CreateExpensePayload? = null
         var lastProjectCategories: List<String> = emptyList()
@@ -688,9 +799,12 @@ class ProjectWorkspaceViewModelTest {
             username: String,
             displayName: String
         ): ProjectUser {
+            failRegisterWithMessage?.let { throw ApiException(409, it) }
             if (failRegisterWithConflict) throw ApiException(409, "Username taken")
             return USER.copy(username = username, displayName = displayName)
         }
+
+        override fun observeProjectEvents(projectId: Uuid): Flow<ServerEvent> = projectEventsFlow
 
         override suspend fun getProjects(): MyProjectsResponse {
             if (failWithUnauthorized) throw ApiException(401, "Unauthorized")
