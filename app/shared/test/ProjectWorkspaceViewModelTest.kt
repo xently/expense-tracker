@@ -719,6 +719,24 @@ class ProjectWorkspaceViewModelTest {
     }
 
     @Test
+    fun oauthSessionRestoreErrorSurfacesSignInFailed() = runTest {
+        val api = FakeProjectApi()
+        val oauth = FakeOAuthClient(
+            restoredToken = null,
+            restoreError = "Authorization state mismatch or expired login session"
+        )
+        val viewModel = ProjectWorkspaceViewModel(api, oauthClient = oauth)
+
+        viewModel.onEvent(ProjectWorkspaceEvent.RestoreOAuthSession)
+
+        assertEquals(WorkspacePhase.CREDENTIALS, viewModel.state.value.phase)
+        assertEquals(
+            WorkspaceIssue.SignInFailed("Authorization state mismatch or expired login session"),
+            viewModel.state.value.error
+        )
+    }
+
+    @Test
     fun backendErrorMessageIsPreservedInRequestFailedIssue() = runTest {
         val api = FakeProjectApi().apply {
             failRegisterWithMessage = "Username is already registered"
@@ -736,6 +754,7 @@ class ProjectWorkspaceViewModelTest {
 
     private class FakeOAuthClient(
         private val restoredToken: String? = null,
+        private val restoreError: String? = null,
         private val signInResult: Result<String> = Result.success(TOKEN),
         private val userProfile: OidcUserProfile? = null
     ) : OAuthClient {
@@ -743,7 +762,12 @@ class ProjectWorkspaceViewModelTest {
             field = MutableStateFlow<OAuthSessionState>(OAuthSessionState.SignedOut)
         var signedOutCalled = false
 
-        override suspend fun restoreSession(): String? = restoredToken
+        override suspend fun restoreSession(): String? {
+            if (restoredToken == null && restoreError != null) {
+                sessionState.value = OAuthSessionState.Error(restoreError)
+            }
+            return restoredToken
+        }
 
         override suspend fun signIn(): Result<String> = signInResult
 

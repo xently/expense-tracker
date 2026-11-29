@@ -3,6 +3,7 @@ package co.ke.xently.expense.tracker.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import co.ke.xently.expense.tracker.auth.OAuthClient
+import co.ke.xently.expense.tracker.auth.OAuthSessionState
 import co.ke.xently.expense.tracker.calculator.LedgerCalculator
 import co.ke.xently.expense.tracker.calculator.RevenueSplitCalculator
 import co.ke.xently.expense.tracker.data.ApiException
@@ -315,8 +316,15 @@ class ProjectWorkspaceViewModel(
     private fun restoreOAuthSession() {
         val client = oauthClient ?: return
         viewModelScope.launch {
-            val token = client.restoreSession() ?: return@launch
-            connect(accessToken = token)
+            val token = client.restoreSession()
+            if (token != null) {
+                connect(accessToken = token)
+            } else {
+                val errorState = client.sessionState.value as? OAuthSessionState.Error
+                if (errorState != null) {
+                    state.update { it.copy(error = WorkspaceIssue.SignInFailed(errorState.message)) }
+                }
+            }
         }
     }
 
