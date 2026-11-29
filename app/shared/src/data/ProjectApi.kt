@@ -10,6 +10,7 @@ import co.ke.xently.expense.tracker.model.ProjectUser
 import co.ke.xently.expense.tracker.model.RegistrationRequest
 import co.ke.xently.expense.tracker.model.RespondToInvitationRequest
 import co.ke.xently.expense.tracker.model.SeasonRevenueCalculation
+import co.ke.xently.expense.tracker.model.ServerEvent
 import co.ke.xently.expense.tracker.model.TranchePayment
 import io.ktor.client.HttpClient
 import io.ktor.client.HttpClientConfig
@@ -28,17 +29,24 @@ import io.ktor.client.plugins.defaultRequest
 import io.ktor.client.plugins.logging.LogLevel
 import io.ktor.client.plugins.logging.Logger
 import io.ktor.client.plugins.logging.Logging
+import io.ktor.client.plugins.sse.SSE
+import io.ktor.client.plugins.sse.sse
 import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
+import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.http.isWebsocket
 import io.ktor.serialization.kotlinx.json.json
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlin.time.Duration.Companion.seconds
@@ -127,8 +135,16 @@ interface ProjectApi {
         payload: RevenueSplitPayload
     ): SeasonRevenueCalculation
 
+    fun observeProjectEvents(projectId: Uuid): Flow<ServerEvent> = emptyFlow()
+
     fun clearAuthCache() {}
 }
+
+@Serializable
+private data class ApiErrorResponse(
+    val error: String? = null,
+    val message: String? = null
+)
 
 class ApiException(val statusCode: Int, message: String) : Exception(message)
 
@@ -158,6 +174,7 @@ fun createDefaultHttpClient(
             explicitNulls = false
         })
     }
+    install(SSE)
     install(Logging) {
         logger = defaultHttpLogger()
         level = LogLevel.HEADERS
@@ -208,6 +225,9 @@ class KtorProjectApi(
         refreshAccessToken = refreshAccessToken
     )
 ) : ProjectApi {
+    private val sseJson = Json { ignoreUnknownKeys = true; explicitNulls = false }
+    private val errorJson = Json { ignoreUnknownKeys = true }
+
     override fun clearAuthCache() {
         client.authProvider<BearerAuthProvider>()?.clearToken()
     }
@@ -284,17 +304,49 @@ class KtorProjectApi(
         jsonBody(payload)
     }.decode()
 
+    override fun observeProjectEvents(projectId: Uuid): Flow<ServerEvent> = flow {
+        client.sse("projects/$projectId/events/stream") {
+            incoming.collect { sseEvent ->
+                val data = sseEvent.data?.trim()?.takeIf { it.isNotEmpty() } ?: return@collect
+                if (sseEvent.event == "Connected") return@collect
+                val parsed = runCatching {
+                    sseJson.decodeFromString(ServerEvent.serializer(), data)
+                }.getOrNull() ?: return@collect
+                emit(parsed)
+            }
+        }
+    }
+
     private fun io.ktor.client.request.HttpRequestBuilder.jsonBody(body: Any) {
         contentType(ContentType.Application.Json)
         setBody(body)
     }
 
     private suspend inline fun <reified T> HttpResponse.decode(): T {
-        if (status == HttpStatusCode.NotFound) throw ApiException(status.value, "Not found")
-        if (status.value !in 200..299) throw ApiException(
-            status.value,
-            "Request failed (${status.value})"
-        )
+        if (status.value !in 200..299) {
+            val rawBody = try {
+                bodyAsText().trim()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Throwable) {
+                ""
+            }
+            val parsedMessage = if (rawBody.isNotEmpty()) {
+                runCatching {
+                    val errorPayload = errorJson.decodeFromString<ApiErrorResponse>(rawBody)
+                    errorPayload.error?.trim()?.takeIf { it.isNotEmpty() }
+                        ?: errorPayload.message?.trim()?.takeIf { it.isNotEmpty() }
+                }.getOrNull() ?: rawBody
+            } else {
+                null
+            }
+            val fallback = if (status == HttpStatusCode.NotFound) {
+                "Not found"
+            } else {
+                "Request failed (${status.value})"
+            }
+            throw ApiException(status.value, parsedMessage ?: fallback)
+        }
         return if (status == HttpStatusCode.NoContent || T::class == Unit::class) Unit as T else body()
     }
 }

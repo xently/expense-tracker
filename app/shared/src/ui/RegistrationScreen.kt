@@ -31,10 +31,9 @@ import co.ke.xently.expense.tracker.viewmodel.ProjectWorkspaceState
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
-internal fun RegistrationScreen(
-    state: ProjectWorkspaceState,
-    onEvent: (ProjectWorkspaceEvent) -> Unit
-) {
+internal fun RegistrationScreen() {
+    val state = LocalWorkspaceState.current
+    val onEvent = LocalWorkspaceEventHandler.current
     var username by remember(state.defaultUsername) { mutableStateOf(state.defaultUsername) }
     var displayName by remember(state.defaultDisplayName) { mutableStateOf(state.defaultDisplayName) }
     Column(
@@ -75,12 +74,16 @@ internal fun RegistrationScreen(
 @PreviewScreenSizes
 @Composable
 private fun RegistrationScreenPreview() {
-    ExpenseTrackerTheme { RegistrationScreen(ProjectWorkspaceState(), {}) }
+    ExpenseTrackerTheme {
+        ProvideWorkspaceLocals { RegistrationScreen() }
+    }
 }
 
 @Preview(name = "Loading registration")
 @PreviewLightDark
 @Composable
 private fun LoadingRegistrationScreenPreview() {
-    ExpenseTrackerTheme { RegistrationScreen(ProjectWorkspaceState(isLoading = true), {}) }
+    ExpenseTrackerTheme {
+        ProvideWorkspaceLocals(ProjectWorkspaceState(isLoading = true)) { RegistrationScreen() }
+    }
 }

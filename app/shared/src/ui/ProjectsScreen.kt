@@ -47,14 +47,12 @@ import co.ke.xently.expense.tracker.resources.remove_category
 import co.ke.xently.expense.tracker.resources.select_project
 import co.ke.xently.expense.tracker.theme.ExpenseTrackerTheme
 import co.ke.xently.expense.tracker.viewmodel.ProjectWorkspaceEvent
-import co.ke.xently.expense.tracker.viewmodel.ProjectWorkspaceState
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
-internal fun ProjectsScreen(
-    state: ProjectWorkspaceState,
-    onEvent: (ProjectWorkspaceEvent) -> Unit
-) {
+internal fun ProjectsScreen() {
+    val state = LocalWorkspaceState.current
+    val onEvent = LocalWorkspaceEventHandler.current
     var name by rememberSaveable { mutableStateOf("") }
     var description by rememberSaveable { mutableStateOf("") }
     var categoryDraft by rememberSaveable { mutableStateOf("") }
@@ -194,7 +192,7 @@ internal fun ProjectsScreen(
         }
         val pending = state.invitations.filter { it.status == ProjectInvitationStatus.PENDING }
         if (pending.isEmpty()) item { Text(stringResource(Res.string.no_invitations)) }
-        items(pending, key = { it.id }) { InvitationCard(it, onEvent) }
+        items(pending, key = { it.id }) { InvitationCard(it) }
     }
 }
 
@@ -204,12 +202,20 @@ internal fun ProjectsScreen(
 @PreviewScreenSizes
 @Composable
 private fun ProjectsScreenPreview() {
-    ExpenseTrackerTheme { ProjectsScreen(previewWorkspaceState.copy(projects = emptyList())) {} }
+    ExpenseTrackerTheme {
+        ProvideWorkspaceLocals(previewWorkspaceState.copy(projects = emptyList())) {
+            ProjectsScreen()
+        }
+    }
 }
 
 @Preview(name = "Projects available")
 @PreviewLightDark
 @Composable
 private fun ProjectsWithInvitationsScreenPreview() {
-    ExpenseTrackerTheme { ProjectsScreen(previewWorkspaceState.copy(selectedProjectId = null)) {} }
+    ExpenseTrackerTheme {
+        ProvideWorkspaceLocals(previewWorkspaceState.copy(selectedProjectId = null)) {
+            ProjectsScreen()
+        }
+    }
 }

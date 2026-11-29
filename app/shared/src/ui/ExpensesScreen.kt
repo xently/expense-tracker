@@ -64,15 +64,13 @@ import co.ke.xently.expense.tracker.resources.split_details_unavailable
 import co.ke.xently.expense.tracker.theme.ExpenseTrackerTheme
 import co.ke.xently.expense.tracker.theme.Icons
 import co.ke.xently.expense.tracker.viewmodel.ProjectWorkspaceEvent
-import co.ke.xently.expense.tracker.viewmodel.ProjectWorkspaceState
 import org.jetbrains.compose.resources.stringResource
 import kotlin.uuid.Uuid
 
 @Composable
-internal fun ExpensesScreen(
-    state: ProjectWorkspaceState,
-    onEvent: (ProjectWorkspaceEvent) -> Unit
-) {
+internal fun ExpensesScreen() {
+    val state = LocalWorkspaceState.current
+    val onEvent = LocalWorkspaceEventHandler.current
     var selectedCategory by remember(state.selectedProjectId) {
         mutableStateOf<DisplayCategory?>(null)
     }
@@ -138,7 +136,7 @@ internal fun ExpensesScreen(
                 }
             }
             items(visibleExpenses, key = { it.id }) { expense ->
-                ExpenseDetailCard(expense, state, onEvent)
+                ExpenseDetailCard(expense)
             }
         }
         FloatingActionButton(
@@ -157,14 +155,11 @@ internal fun ExpensesScreen(
 }
 
 @Composable
-private fun ExpenseDetailCard(
-    expense: Expense,
-    state: ProjectWorkspaceState,
-    onEvent: (ProjectWorkspaceEvent) -> Unit
-) {
+private fun ExpenseDetailCard(expense: Expense) {
+    val onEvent = LocalWorkspaceEventHandler.current
     val expensePaymentDescription = stringResource(
         Res.string.expense_paid_by_date,
-        partnerName(state, expense.payingPartnerId),
+        partnerName(expense.payingPartnerId),
         expense.transactionDate.toString()
     )
     var showDeletionConfirmationDialog by rememberSaveable {
@@ -237,7 +232,7 @@ private fun ExpenseDetailCard(
             } else {
                 expense.splits.forEach { split ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(text = partnerName(state, split.partnerId))
+                        Text(text = partnerName(split.partnerId))
                         Text(
                             stringResource(
                                 Res.string.currency_amount,
@@ -268,12 +263,12 @@ private fun ExpenseDetailCard(
 }
 
 @Composable
-private fun partnerName(
-    state: ProjectWorkspaceState,
-    payingPartnerId: Uuid
-): String = remember(state.partners) {
-    state.partners.firstOrNull { it.id == payingPartnerId }?.name
-} ?: stringResource(Res.string.partner_no_longer_listed)
+private fun partnerName(payingPartnerId: Uuid): String {
+    val state = LocalWorkspaceState.current
+    return remember(state.partners) {
+        state.partners.firstOrNull { it.id == payingPartnerId }?.name
+    } ?: stringResource(Res.string.partner_no_longer_listed)
+}
 
 @Composable
 private fun DeleteExpenseConfirmationDialog(
@@ -316,12 +311,16 @@ private fun DeleteExpenseConfirmationDialog(
 @PreviewScreenSizes
 @Composable
 private fun ExpensesScreenPreview() {
-    ExpenseTrackerTheme { ExpensesScreen(previewWorkspaceState) {} }
+    ExpenseTrackerTheme {
+        ProvideWorkspaceLocals(previewWorkspaceState) { ExpensesScreen() }
+    }
 }
 
 @Preview(name = "No expenses")
 @PreviewLightDark
 @Composable
 private fun EmptyExpensesScreenPreview() {
-    ExpenseTrackerTheme { ExpensesScreen(previewEmptyWorkspaceState) {} }
+    ExpenseTrackerTheme {
+        ProvideWorkspaceLocals(previewEmptyWorkspaceState) { ExpensesScreen() }
+    }
 }

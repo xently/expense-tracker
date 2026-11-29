@@ -49,14 +49,12 @@ import co.ke.xently.expense.tracker.resources.revenue_split
 import co.ke.xently.expense.tracker.resources.settlement_summary
 import co.ke.xently.expense.tracker.theme.ExpenseTrackerTheme
 import co.ke.xently.expense.tracker.viewmodel.ProjectWorkspaceEvent
-import co.ke.xently.expense.tracker.viewmodel.ProjectWorkspaceState
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
-internal fun RevenueSplitScreen(
-    state: ProjectWorkspaceState,
-    onEvent: (ProjectWorkspaceEvent) -> Unit
-) {
+internal fun RevenueSplitScreen() {
+    val state = LocalWorkspaceState.current
+    val onEvent = LocalWorkspaceEventHandler.current
     val calculation = state.revenueCalculation ?: state.revenueSplit
     LazyColumn(
         Modifier
@@ -292,7 +290,9 @@ private fun SettlementAmount(
 @PreviewScreenSizes
 @Composable
 private fun RevenueSplitScreenPreview() {
-    ExpenseTrackerTheme { RevenueSplitScreen(previewWorkspaceState) {} }
+    ExpenseTrackerTheme {
+        ProvideWorkspaceLocals(previewWorkspaceState) { RevenueSplitScreen() }
+    }
 }
 
 @Preview(name = "Calculated split")
@@ -300,6 +300,10 @@ private fun RevenueSplitScreenPreview() {
 @Composable
 private fun CalculatedRevenueSplitScreenPreview() {
     ExpenseTrackerTheme {
-        RevenueSplitScreen(previewWorkspaceState.copy(revenueCalculation = previewWorkspaceState.revenueSplit)) {}
+        ProvideWorkspaceLocals(
+            previewWorkspaceState.copy(revenueCalculation = previewWorkspaceState.revenueSplit)
+        ) {
+            RevenueSplitScreen()
+        }
     }
 }

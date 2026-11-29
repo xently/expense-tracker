@@ -155,6 +155,37 @@ private external fun jsRefreshAppAuthToken(
     onResult: (accessToken: String?, refreshToken: String?, error: String?) -> Unit
 )
 
+@JsFun(
+    // language=JS
+    """(issuer, clientId, redirectUri, idToken) => {
+        const AppAuth = window.AppAuth;
+        if (!AppAuth) {
+            return;
+        }
+        const requestor = new AppAuth.FetchRequestor();
+        AppAuth.AuthorizationServiceConfiguration.fetchFromIssuer(issuer, requestor)
+            .then(config => {
+                if (!config || !config.endSessionEndpoint) {
+                    return;
+                }
+                const params = new URLSearchParams();
+                params.set('post_logout_redirect_uri', redirectUri);
+                params.set('client_id', clientId);
+                if (idToken) {
+                    params.set('id_token_hint', idToken);
+                }
+                window.location.assign(config.endSessionEndpoint + '?' + params.toString());
+            })
+            .catch(() => {});
+    }"""
+)
+private external fun jsPerformAppAuthSignOut(
+    issuer: String,
+    clientId: String,
+    redirectUri: String,
+    idToken: String
+)
+
 actual fun createOAuthClient(
     config: OAuthConfig,
     tokenStore: AuthTokenStore
@@ -243,10 +274,19 @@ private class WebAppAuthClient(
         parseOidcUserProfileFromIdToken(getLocalStorageItem(ID_TOKEN_STORAGE_KEY))
 
     override suspend fun signOut() {
+        val issuer = getLocalStorageItem(ISSUER_STORAGE_KEY) ?: config.issuer
+        val clientId = getLocalStorageItem(CLIENT_ID_STORAGE_KEY) ?: config.clientId
+        val idToken = getLocalStorageItem(ID_TOKEN_STORAGE_KEY).orEmpty()
         tokenStore.clear()
         removeLocalStorageItem(ISSUER_STORAGE_KEY)
         removeLocalStorageItem(CLIENT_ID_STORAGE_KEY)
         removeLocalStorageItem(ID_TOKEN_STORAGE_KEY)
         sessionState.value = OAuthSessionState.SignedOut
+        jsPerformAppAuthSignOut(
+            issuer = issuer,
+            clientId = clientId,
+            redirectUri = currentRedirectUri(),
+            idToken = idToken
+        )
     }
 }

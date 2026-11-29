@@ -145,6 +145,28 @@ class ProjectApiAuthTest {
         }
     }
 
+    @Test
+    fun ktorProjectApiSurfacesBackendErrorMessage() = runTest {
+        val seenAuthHeaders = mutableListOf<String?>()
+        val server = startTestHttpServer(seenAuthHeaders) { _, _ ->
+            403 to """{"error":"Username contains unsupported characters"}"""
+        }
+        try {
+            val api = KtorProjectApi(
+                baseUrl = "http://127.0.0.1:${server.localPort}",
+                tokenStore = InMemoryAuthTokenStore(StoredAuthTokens("valid-token"))
+            )
+
+            val error = assertFailsWith<ApiException> {
+                api.register("bad.user", "Bad User")
+            }
+            assertEquals(403, error.statusCode)
+            assertEquals("Username contains unsupported characters", error.message)
+        } finally {
+            server.close()
+        }
+    }
+
     private fun startTestHttpServer(
         seenAuthHeaders: MutableList<String?>,
         handler: (callIndex: Int, authHeader: String?) -> Pair<Int, String>

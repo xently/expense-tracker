@@ -50,14 +50,12 @@ import co.ke.xently.expense.tracker.resources.reference_number_value
 import co.ke.xently.expense.tracker.theme.ExpenseTrackerTheme
 import co.ke.xently.expense.tracker.theme.Icons
 import co.ke.xently.expense.tracker.viewmodel.ProjectWorkspaceEvent
-import co.ke.xently.expense.tracker.viewmodel.ProjectWorkspaceState
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
-internal fun PartnerLedgersScreen(
-    state: ProjectWorkspaceState,
-    onEvent: (ProjectWorkspaceEvent) -> Unit
-) {
+internal fun PartnerLedgersScreen() {
+    val state = LocalWorkspaceState.current
+    val onEvent = LocalWorkspaceEventHandler.current
     LazyColumn(
         Modifier
             .fillMaxSize()
@@ -187,12 +185,16 @@ internal fun PartnerLedgersScreen(
 @PreviewScreenSizes
 @Composable
 private fun PartnerLedgersScreenPreview() {
-    ExpenseTrackerTheme { PartnerLedgersScreen(previewWorkspaceState) {} }
+    ExpenseTrackerTheme {
+        ProvideWorkspaceLocals(previewWorkspaceState) { PartnerLedgersScreen() }
+    }
 }
 
 @Preview(name = "No payments")
 @PreviewLightDark
 @Composable
 private fun EmptyPartnerLedgersScreenPreview() {
-    ExpenseTrackerTheme { PartnerLedgersScreen(previewEmptyWorkspaceState) {} }
+    ExpenseTrackerTheme {
+        ProvideWorkspaceLocals(previewEmptyWorkspaceState) { PartnerLedgersScreen() }
+    }
 }

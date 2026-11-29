@@ -237,7 +237,10 @@ suspend fun Application.module(
             enableLegacyFinanceRoutes = enableLegacyFinanceRoutes
         )
         authenticateWith(oauth2.jwtBearer) {
-            projectRoutes(projectRepository = repositoryProvider.projectRepository)
+            projectRoutes(
+                projectRepository = repositoryProvider.projectRepository,
+                eventBroadcaster = eventBroadcaster
+            )
         }
     }
 }
