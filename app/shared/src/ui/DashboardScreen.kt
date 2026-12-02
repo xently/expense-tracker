@@ -14,7 +14,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -72,7 +71,6 @@ import co.ke.xently.expense.tracker.viewmodel.NavigationTab
 import co.ke.xently.expense.tracker.viewmodel.ProjectWorkspaceEvent
 import org.jetbrains.compose.resources.stringResource
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun DashboardScreen() {
     val state = LocalWorkspaceState.current
@@ -358,19 +356,25 @@ private fun CategorySpendRow(
 ) {
     Column(modifier = modifier, verticalArrangement = verticalArrangement) {
         val percentage = remember(progress) { (progress * 100).toInt() }
-        Text(
-            stringResource(
-                Res.string.category_amount_percent,
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(
                 when (category) {
                     is DisplayCategory.Project -> category.name
                     is DisplayCategory.Legacy -> categoryLabel(category.category)
                 },
-                stringResource(Res.string.currency_amount, amount.toLong().toString()),
-                percentage
-            ),
-            style = MaterialTheme.typography.bodySmall,
-            fontWeight = FontWeight.Bold
-        )
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                stringResource(
+                    Res.string.category_amount_percent,
+                    stringResource(Res.string.currency_amount, amount.toLong().toString()),
+                    percentage
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.Bold
+            )
+        }
         LinearProgressIndicator(
             progress = { progress },
             modifier = Modifier.fillMaxWidth(),
