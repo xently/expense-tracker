@@ -35,8 +35,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.intl.Locale
 import androidx.compose.ui.text.toUpperCase
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.tooling.preview.PreviewDynamicColors
@@ -254,7 +254,7 @@ private fun ExpenseDetailCard(expense: Expense) {
                 onClick = { showDeletionConfirmationDialog = true },
             ) {
                 Text(
-                    text = stringResource(Res.string.delete).toUpperCase(Locale.current),
+                    text = stringResource(Res.string.delete).toUpperCase(LocalLocale.current),
                     color = MaterialTheme.colorScheme.error,
                 )
             }

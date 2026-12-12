@@ -27,8 +27,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.intl.Locale
 import androidx.compose.ui.text.toUpperCase
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.tooling.preview.PreviewDynamicColors
@@ -98,7 +98,7 @@ internal fun PartnerLedgersScreen() {
         }
         item {
             ListItem(
-                headlineContent = {
+                content = {
                     Text(
                         stringResource(Res.string.payment_history),
                         fontWeight = FontWeight.Bold
@@ -116,7 +116,7 @@ internal fun PartnerLedgersScreen() {
                         shape = MaterialTheme.shapes.small.copy(CornerSize(25)),
                     ) {
                         Icon(imageVector = Icons.add, contentDescription = null)
-                        Text(stringResource(Res.string.record_tranche).toUpperCase(Locale.current))
+                        Text(stringResource(Res.string.record_tranche).toUpperCase(LocalLocale.current))
                     }
                 },
             )

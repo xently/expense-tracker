@@ -43,7 +43,6 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Clock
-import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.uuid.Uuid
 
@@ -119,7 +118,7 @@ data class ProjectWorkspaceState(
             it.first.userId == profile?.id && it.first.role == ProjectMemberRole.OWNER
         }
     val partners: List<Partner>
-        get() = memberships.map { (_, user) ->
+        get() = memberships.map { [_, user] ->
             Partner(id = user.id, name = user.displayName, email = user.email)
         }
     val partnerSummaries: List<PartnerLedgerSummary>
@@ -488,7 +487,7 @@ class ProjectWorkspaceViewModel(
         } ?: currentState.selectedProject?.takeIf { it.id == projectId }?.let { project ->
             CachedProjectSnapshot(
                 project = project,
-                members = currentState.memberships.map { (membership, user) ->
+                members = currentState.memberships.map { [membership, user] ->
                     CachedProjectMember(membership = membership, user = user)
                 },
                 expenses = currentState.expenses,
@@ -690,7 +689,7 @@ class ProjectWorkspaceViewModel(
             cache.write(
                 CachedProjectSnapshot(
                     project = project,
-                    members = current.memberships.map { (membership, user) ->
+                    members = current.memberships.map { [membership, user] ->
                         CachedProjectMember(membership = membership, user = user)
                     },
                     expenses = current.expenses,

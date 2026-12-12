@@ -93,12 +93,12 @@ internal fun DashboardScreen() {
 private fun DashboardContent(showWebRefreshAction: Boolean) {
     val state = LocalWorkspaceState.current
     val onEvent = LocalWorkspaceEventHandler.current
-    val (numPartners, dotSeparatedPartners) = remember(state.partners) {
+    val [numPartners, dotSeparatedPartners] = remember(state.partners) {
         state.partners.size to state.partners.joinToString(" · ") { it.name }
     }
     val totals = financialOverviewTotals(state.expenses, state.partnerSummaries)
     val categoryTotals = state.expenses.groupBy(::expenseCategoryKey)
-        .map { (category, expenses) -> category to expenses.sumOf { it.totalAmount } }
+        .map { [category, expenses] -> category to expenses.sumOf { it.totalAmount } }
         .filter { it.second > 0.0 }
         .sortedByDescending { it.second }
     LazyColumn(
@@ -200,7 +200,7 @@ private fun DashboardContent(showWebRefreshAction: Boolean) {
         }
         item {
             ListItem(
-                headlineContent = {
+                content = {
                     Text(
                         stringResource(Res.string.financial_overview),
                         fontWeight = FontWeight.Bold
@@ -247,7 +247,7 @@ private fun DashboardContent(showWebRefreshAction: Boolean) {
         }
         item {
             ListItem(
-                headlineContent = {
+                content = {
                     Text(
                         stringResource(Res.string.partner_ledgers_compliance),
                         fontWeight = FontWeight.Bold
@@ -280,7 +280,7 @@ private fun DashboardContent(showWebRefreshAction: Boolean) {
                 Column {
                     ListItem(
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        headlineContent = {
+                        content = {
                             Text(
                                 stringResource(Res.string.category_breakdown),
                                 style = MaterialTheme.typography.titleMedium,
@@ -307,7 +307,7 @@ private fun DashboardContent(showWebRefreshAction: Boolean) {
                             .padding(horizontal = 16.dp)
                             .padding(bottom = 24.dp),
                     )
-                    else categoryTotals.forEach { (category, amount) ->
+                    else categoryTotals.forEach { [category, amount] ->
                         CategorySpendRow(
                             modifier = Modifier
                                 .padding(bottom = 24.dp)

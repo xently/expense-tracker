@@ -11,7 +11,9 @@ import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class ProjectApiAuthTest {
     @Test
@@ -165,6 +167,18 @@ class ProjectApiAuthTest {
         } finally {
             server.close()
         }
+    }
+
+    @Test
+    fun isLocalNetworkUrlDetectsPrivateAndPublicHosts() {
+        assertTrue(isLocalNetworkUrl("http://192.168.100.13:8081"))
+        assertTrue(isLocalNetworkUrl("http://10.0.2.2:8081"))
+        assertTrue(isLocalNetworkUrl("http://172.16.0.10:8081"))
+        assertTrue(isLocalNetworkUrl("http://127.0.0.1:8081"))
+        assertTrue(isLocalNetworkUrl("http://localhost:8081"))
+        assertTrue(isLocalNetworkUrl("http://my-mac.local:8081"))
+        assertFalse(isLocalNetworkUrl("https://api.xently.co.ke"))
+        assertFalse(isLocalNetworkUrl("https://172.32.0.1/api"))
     }
 
     private fun startTestHttpServer(
