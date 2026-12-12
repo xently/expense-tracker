@@ -1,7 +1,13 @@
 package co.ke.xently.expense.tracker.data
 
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import kotlinx.coroutines.test.runTest
+import okio.Path.Companion.toPath
+import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.uuid.Uuid
 
 class ClientStorageAndroidTest {
     @Test
@@ -20,5 +26,32 @@ class ClientStorageAndroidTest {
     @Test
     fun blankServiceUrlUsesAndroidEmulatorDefault() {
         assertEquals("http://10.0.2.2:8081", resolveServiceUrl("  \t "))
+    }
+
+    @Test
+    fun dataStoreSelectedProjectStorePersistsAndClearsPerAccount() = runTest {
+        val tempDir = Files.createTempDirectory("selected-project-store-test")
+        try {
+            val filePath = tempDir.resolve("test.preferences_pb").toAbsolutePath().toString().toPath()
+            val dataStore = PreferenceDataStoreFactory.createWithPath(produceFile = { filePath })
+            val store = DataStoreSelectedProjectStore(dataStore)
+            val userOne = Uuid.generateV7()
+            val userTwo = Uuid.generateV7()
+            val projectOne = Uuid.generateV7()
+            val projectTwo = Uuid.generateV7()
+
+            assertNull(store.read(userOne))
+
+            store.save(userOne, projectOne)
+            store.save(userTwo, projectTwo)
+            assertEquals(projectOne, store.read(userOne))
+            assertEquals(projectTwo, store.read(userTwo))
+
+            store.clear(userOne)
+            assertNull(store.read(userOne))
+            assertEquals(projectTwo, store.read(userTwo))
+        } finally {
+            tempDir.toFile().deleteRecursively()
+        }
     }
 }

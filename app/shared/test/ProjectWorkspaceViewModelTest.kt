@@ -11,6 +11,7 @@ import co.ke.xently.expense.tracker.data.CachedProjectSnapshot
 import co.ke.xently.expense.tracker.data.CreateExpensePayload
 import co.ke.xently.expense.tracker.data.CreateTranchePayload
 import co.ke.xently.expense.tracker.data.InMemoryAuthTokenStore
+import co.ke.xently.expense.tracker.data.InMemorySelectedProjectStore
 import co.ke.xently.expense.tracker.data.InMemoryWorkspaceCache
 import co.ke.xently.expense.tracker.data.ProjectApi
 import co.ke.xently.expense.tracker.data.ProjectMemberResponse
@@ -750,6 +751,94 @@ class ProjectWorkspaceViewModelTest {
             WorkspaceIssue.RequestFailed(409, "Username is already registered"),
             viewModel.state.value.error
         )
+    }
+
+    @Test
+    fun multipleProjectsRestorePersistedSelectionDirectlyAndChangeViaMenu() = runTest {
+        val firstId = Uuid.generateV7()
+        val secondId = Uuid.generateV7()
+        val api = FakeProjectApi().apply {
+            projects += project(firstId, "First")
+            projects += project(secondId, "Second")
+        }
+        val selectedProjectStore = InMemorySelectedProjectStore()
+
+        val initialViewModel = ProjectWorkspaceViewModel(
+            api = api,
+            oauthClient = FakeOAuthClient(restoredToken = TOKEN),
+            selectedProjectStore = selectedProjectStore
+        )
+        initialViewModel.onEvent(ProjectWorkspaceEvent.RestoreOAuthSession)
+        assertEquals(WorkspacePhase.PROJECTS, initialViewModel.state.value.phase)
+        assertNull(initialViewModel.state.value.selectedProjectId)
+
+        initialViewModel.onEvent(ProjectWorkspaceEvent.SelectProject(secondId))
+        assertEquals(WorkspacePhase.PROJECT, initialViewModel.state.value.phase)
+        assertEquals(secondId, initialViewModel.state.value.selectedProjectId)
+        assertEquals(secondId, selectedProjectStore.read(USER.id))
+
+        val restartedViewModel = ProjectWorkspaceViewModel(
+            api = api,
+            oauthClient = FakeOAuthClient(restoredToken = TOKEN),
+            selectedProjectStore = selectedProjectStore
+        )
+        restartedViewModel.onEvent(ProjectWorkspaceEvent.RestoreOAuthSession)
+        assertEquals(WorkspacePhase.PROJECT, restartedViewModel.state.value.phase)
+        assertEquals(secondId, restartedViewModel.state.value.selectedProjectId)
+
+        restartedViewModel.onEvent(ProjectWorkspaceEvent.BackToProjects)
+        assertEquals(WorkspacePhase.PROJECTS, restartedViewModel.state.value.phase)
+        restartedViewModel.onEvent(ProjectWorkspaceEvent.SelectProject(firstId))
+        assertEquals(WorkspacePhase.PROJECT, restartedViewModel.state.value.phase)
+        assertEquals(firstId, restartedViewModel.state.value.selectedProjectId)
+        assertEquals(firstId, selectedProjectStore.read(USER.id))
+
+        restartedViewModel.onEvent(ProjectWorkspaceEvent.Disconnect)
+        assertNull(selectedProjectStore.read(USER.id))
+    }
+
+    @Test
+    fun stalePersistedProjectFallsBackToProjectSelectionAndClearsStore() = runTest {
+        val firstId = Uuid.generateV7()
+        val secondId = Uuid.generateV7()
+        val deletedProjectId = Uuid.generateV7()
+        val api = FakeProjectApi().apply {
+            projects += project(firstId, "First")
+            projects += project(secondId, "Second")
+        }
+        val selectedProjectStore = InMemorySelectedProjectStore(mapOf(USER.id to deletedProjectId))
+        val viewModel = ProjectWorkspaceViewModel(
+            api = api,
+            oauthClient = FakeOAuthClient(restoredToken = TOKEN),
+            selectedProjectStore = selectedProjectStore
+        )
+
+        viewModel.onEvent(ProjectWorkspaceEvent.RestoreOAuthSession)
+        assertEquals(WorkspacePhase.PROJECTS, viewModel.state.value.phase)
+        assertNull(viewModel.state.value.selectedProjectId)
+        assertNull(selectedProjectStore.read(USER.id))
+    }
+
+    @Test
+    fun persistedProjectIsScopedPerAccount() = runTest {
+        val firstId = Uuid.generateV7()
+        val secondId = Uuid.generateV7()
+        val otherUserId = Uuid.generateV7()
+        val api = FakeProjectApi().apply {
+            projects += project(firstId, "First")
+            projects += project(secondId, "Second")
+        }
+        val selectedProjectStore = InMemorySelectedProjectStore(mapOf(otherUserId to secondId))
+        val viewModel = ProjectWorkspaceViewModel(
+            api = api,
+            oauthClient = FakeOAuthClient(restoredToken = TOKEN),
+            selectedProjectStore = selectedProjectStore
+        )
+
+        viewModel.onEvent(ProjectWorkspaceEvent.RestoreOAuthSession)
+        assertEquals(WorkspacePhase.PROJECTS, viewModel.state.value.phase)
+        assertNull(viewModel.state.value.selectedProjectId)
+        assertEquals(secondId, selectedProjectStore.read(otherUserId))
     }
 
     private class FakeOAuthClient(

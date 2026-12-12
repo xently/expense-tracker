@@ -8,9 +8,11 @@ import co.ke.xently.expense.tracker.auth.createOAuthClient
 import co.ke.xently.expense.tracker.data.AuthTokenStore
 import co.ke.xently.expense.tracker.data.KtorProjectApi
 import co.ke.xently.expense.tracker.data.ProjectApi
+import co.ke.xently.expense.tracker.data.SelectedProjectStore
 import co.ke.xently.expense.tracker.data.ThemePreferenceStore
 import co.ke.xently.expense.tracker.data.WorkspaceCache
 import co.ke.xently.expense.tracker.data.createAuthTokenStore
+import co.ke.xently.expense.tracker.data.createSelectedProjectStore
 import co.ke.xently.expense.tracker.data.createThemePreferenceStore
 import co.ke.xently.expense.tracker.data.createWorkspaceCache
 import co.ke.xently.expense.tracker.viewmodel.ProjectWorkspaceViewModel
@@ -36,7 +38,8 @@ private val workspaceModule = module {
     }
     single<WorkspaceCache> { createWorkspaceCache() }
     single<ThemePreferenceStore> { createThemePreferenceStore() }
-    factory { ProjectWorkspaceViewModel(get(), get(), get(), get(), get()) }
+    single<SelectedProjectStore> { createSelectedProjectStore() }
+    factory { ProjectWorkspaceViewModel(get(), get(), get(), get(), get(), get()) }
 }
 
 fun initKoin(appDeclaration: KoinAppDeclaration = {}) {

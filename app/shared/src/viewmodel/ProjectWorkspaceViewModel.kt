@@ -13,10 +13,12 @@ import co.ke.xently.expense.tracker.data.CachedProjectSnapshot
 import co.ke.xently.expense.tracker.data.CreateExpensePayload
 import co.ke.xently.expense.tracker.data.CreateTranchePayload
 import co.ke.xently.expense.tracker.data.InMemoryAuthTokenStore
+import co.ke.xently.expense.tracker.data.InMemorySelectedProjectStore
 import co.ke.xently.expense.tracker.data.InMemoryWorkspaceCache
 import co.ke.xently.expense.tracker.data.ProjectApi
 import co.ke.xently.expense.tracker.data.RevenueSplitPayload
 import co.ke.xently.expense.tracker.data.SavedThemePreference
+import co.ke.xently.expense.tracker.data.SelectedProjectStore
 import co.ke.xently.expense.tracker.data.ThemePreferenceStore
 import co.ke.xently.expense.tracker.data.WorkspaceCache
 import co.ke.xently.expense.tracker.model.Expense
@@ -190,7 +192,8 @@ class ProjectWorkspaceViewModel(
     private val cache: WorkspaceCache = InMemoryWorkspaceCache(),
     private val themePreferenceStore: ThemePreferenceStore? = null,
     private val oauthClient: OAuthClient? = null,
-    private val tokenStore: AuthTokenStore = InMemoryAuthTokenStore()
+    private val tokenStore: AuthTokenStore = InMemoryAuthTokenStore(),
+    private val selectedProjectStore: SelectedProjectStore = InMemorySelectedProjectStore()
 ) : ViewModel() {
     val state: StateFlow<ProjectWorkspaceState>
         field = MutableStateFlow(ProjectWorkspaceState())
@@ -281,10 +284,12 @@ class ProjectWorkspaceViewModel(
 
             ProjectWorkspaceEvent.Disconnect -> {
                 stopProjectRealtimeSync()
+                val userId = state.value.profile?.id
                 viewModelScope.launch {
                     tokenStore.clear()
                     api.clearAuthCache()
                     runCatching { cache.clearAll() }
+                    runCatching { selectedProjectStore.clear(userId) }
                     oauthClient?.signOut()
                 }
                 state.value =
@@ -390,9 +395,34 @@ class ProjectWorkspaceViewModel(
     private suspend fun loadWorkspace(preferredProjectId: Uuid? = state.value.selectedProjectId) {
         val projects = api.getProjects().projects
         val invitations = api.getInvitations()
+        val userId = state.value.profile?.id
+        val persistedProjectId = if (preferredProjectId != null || userId == null) null else {
+            try {
+                selectedProjectStore.read(userId)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Throwable) {
+                null
+            }
+        }
+        val candidateProjectId = preferredProjectId ?: persistedProjectId
         val automaticProjectId = projects.singleOrNull()?.id
         val selectedId =
-            automaticProjectId ?: preferredProjectId?.takeIf { id -> projects.any { it.id == id } }
+            candidateProjectId?.takeIf { id -> projects.any { it.id == id } }
+                ?: automaticProjectId
+        if (userId != null) {
+            try {
+                if (selectedId != null) {
+                    selectedProjectStore.save(userId, selectedId)
+                } else if (persistedProjectId != null) {
+                    selectedProjectStore.clear(userId)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Throwable) {
+                // Best-effort persistence; do not fail workspace load.
+            }
+        }
         state.update {
             it.copy(
                 projects = projects,
@@ -420,6 +450,17 @@ class ProjectWorkspaceViewModel(
 
     private fun selectProject(projectId: Uuid) {
         if (state.value.projects.none { it.id == projectId }) return
+        state.value.profile?.id?.let { userId ->
+            viewModelScope.launch {
+                try {
+                    selectedProjectStore.save(userId, projectId)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Throwable) {
+                    // Best-effort persistence; do not fail project selection.
+                }
+            }
+        }
         state.update {
             it.copy(
                 selectedProjectId = projectId,

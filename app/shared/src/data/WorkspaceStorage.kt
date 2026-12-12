@@ -269,3 +269,60 @@ expect fun initializeClientStorage(platformContext: Any? = null)
 expect fun createWorkspaceCache(): WorkspaceCache
 expect fun createThemePreferenceStore(): ThemePreferenceStore
 expect fun createAuthTokenStore(): AuthTokenStore
+expect fun createSelectedProjectStore(): SelectedProjectStore
+
+interface SelectedProjectStore {
+    suspend fun read(userId: Uuid): Uuid?
+    suspend fun save(userId: Uuid, projectId: Uuid)
+    suspend fun clear(userId: Uuid? = null)
+}
+
+class DataStoreSelectedProjectStore(private val dataStore: DataStore<Preferences>) :
+    SelectedProjectStore {
+    override suspend fun read(userId: Uuid): Uuid? {
+        val raw = dataStore.data.first()[keyFor(userId)]?.trim()?.takeIf { it.isNotEmpty() }
+            ?: return null
+        return Uuid.parseOrNull(raw)
+    }
+
+    override suspend fun save(userId: Uuid, projectId: Uuid) {
+        dataStore.edit { preferences ->
+            preferences[keyFor(userId)] = projectId.toString()
+        }
+    }
+
+    override suspend fun clear(userId: Uuid?) {
+        dataStore.edit { preferences ->
+            if (userId != null) {
+                preferences.remove(keyFor(userId))
+            } else {
+                preferences.asMap().keys
+                    .filter { it.name.startsWith(KEY_PREFIX) }
+                    .forEach { key -> preferences.remove(key) }
+            }
+        }
+    }
+
+    private fun keyFor(userId: Uuid) = stringPreferencesKey("$KEY_PREFIX$userId")
+
+    private companion object {
+        const val KEY_PREFIX = "project.selected."
+    }
+}
+
+class InMemorySelectedProjectStore(initialSelections: Map<Uuid, Uuid> = emptyMap()) :
+    SelectedProjectStore {
+    private val selections = MutableStateFlow(initialSelections)
+
+    override suspend fun read(userId: Uuid): Uuid? = selections.value[userId]
+
+    override suspend fun save(userId: Uuid, projectId: Uuid) {
+        selections.update { it + (userId to projectId) }
+    }
+
+    override suspend fun clear(userId: Uuid?) {
+        selections.update { current ->
+            if (userId != null) current - userId else emptyMap()
+        }
+    }
+}
