@@ -23,7 +23,7 @@ RUN apt-get update && \
     apt-get install -y --no-install-recommends curl && \
     rm -rf /var/lib/apt/lists/*
 
-ENV PORT=8081 \
+ENV PORT=8080 \
     JAVA_OPTS="-XX:InitialRAMPercentage=25 -XX:MaxRAMPercentage=75"
 
 RUN groupadd -g 1000 app && \
@@ -42,6 +42,6 @@ VOLUME ["/app/logs"]
 
 USER app
 
-EXPOSE 8081
+EXPOSE 8080
 
 CMD ["sh", "-c", "exec java ${OTEL_EXPORTER_OTLP_ENDPOINT:+-javaagent:/app/opentelemetry-javaagent.jar} ${JAVA_OPTS:-} -jar /app/server.jar"]
