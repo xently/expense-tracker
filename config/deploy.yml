@@ -49,6 +49,7 @@ env:
   secret:
     - DATABASE_USER
     - DATABASE_PASSWORD
+    - FIREBASE_CREDENTIALS_JSON
 
 ssh:
   user: xently
