@@ -112,10 +112,9 @@ kamal-boot-%:
 # directories, so the chown runs through Docker (non-recursive: files the app creates are already
 # owned by the `app` user).
 deploy: deploy-check-secrets ## Deploy server application with Kamal and run database migrations.
-	$(call run_with_retry,bundle exec kamal server exec 'mkdir -p $(KAMAL_VOLUME_DIRS) /repos/.kamal/apps/xently-expense-tracker/env/roles && touch /repos/.kamal/apps/xently-expense-tracker/env/roles/web.env && docker run --rm $(foreach dir,$(KAMAL_VOLUME_DIRS),-v $(dir):$(dir)) alpine:3 chown $(KAMAL_APP_UID) $(KAMAL_VOLUME_DIRS) && (docker network inspect kamal >/dev/null 2>&1 || docker network create kamal)')
-	$(call run_with_retry,bundle exec kamal build deliver)
-	$(call run_with_retry,bundle exec kamal app exec --roles web -e DATABASE_USER="$$DATABASE_USER" -e DATABASE_PASSWORD="$$DATABASE_PASSWORD" java -jar /app/server.jar --database migrate)
-	$(call run_with_retry,bundle exec kamal setup --skip-push)
+	$(call run_with_retry,bundle exec kamal server exec 'mkdir -p $(KAMAL_VOLUME_DIRS) && docker run --rm $(foreach dir,$(KAMAL_VOLUME_DIRS),-v $(dir):$(dir)) alpine:3 chown $(KAMAL_APP_UID) $(KAMAL_VOLUME_DIRS)')
+	$(call run_with_retry,bundle exec kamal setup)
+	$(call run_with_retry,bundle exec kamal app exec --reuse --roles web java -jar /app/server.jar --database migrate)
 
 deploy-teardown: ## Take down server application.
 	$(call run_with_retry,bundle exec kamal remove -y)
