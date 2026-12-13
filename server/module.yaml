@@ -32,6 +32,7 @@ dependencies:
   - $libs.ktor.server.auth.oidc
   - $ktor.server.statusPages
   - $libs.logback.classic
+  - $libs.loki.logback.appender
 
 settings:
   ktor:

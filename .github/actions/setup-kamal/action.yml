@@ -1,0 +1,30 @@
+name: "Setup Kamal"
+description: "Sets up Ruby, installs Kamal via Bundler, and configures SSH for deployment."
+
+inputs:
+  ssh-private-key:
+    description: "SSH private key to use for connecting to the server"
+    required: true
+
+runs:
+  using: "composite"
+  steps:
+    - name: Install Ruby
+      uses: ruby/setup-ruby@v1
+      with:
+        ruby-version: '4.0'
+        bundler-cache: true
+
+    - name: Start ssh-agent and add deploy key
+      uses: webfactory/ssh-agent@v0.10.0
+      with:
+        ssh-private-key: |
+          ${{ inputs.ssh-private-key }}
+
+    - name: Configure SSH for deployment host
+      run: |
+        mkdir -p ~/.ssh
+        chmod 700 ~/.ssh
+        printf 'Host ssh.xently.co.ke\n\tStrictHostKeyChecking no\n\tUserKnownHostsFile /dev/null\n' >> ~/.ssh/config
+        chmod 600 ~/.ssh/config
+      shell: bash

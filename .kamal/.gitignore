@@ -1,0 +1,11 @@
+# Kamal secrets and sensitive files
+*.pem
+*.key
+id_*
+.env
+
+# Kamal runtime files
+lock
+logs/
+tmp/
+*.log

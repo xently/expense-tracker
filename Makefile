@@ -1,4 +1,4 @@
-.PHONY: help oauth2 web kamal docker vault
+.PHONY: help oauth2 web kamal docker vault destroy update-hosts keycloak setup-keycloak deploy deploy-check-secrets deploy-teardown fix-ruby ruby-upgrade
 
 VERSION ?= 1.1.0
 DEST ?= invalid
@@ -9,6 +9,21 @@ LOG_DUMP_LINES ?= 2500000
 SERVICES := svc-monolith
 DEPLOY_TARGETS := $(addprefix deploy-, $(SERVICES))
 LOG_DUMP_TARGETS := $(addprefix dump-logs-, $(SERVICES))
+
+# Disable pseudo-TTY allocation for `docker compose exec` when stdin is not a
+# terminal (e.g. in CI), otherwise the command fails with "the input device is
+# not a TTY".
+EXEC_FLAGS ?= $(shell [ -t 0 ] || echo -T)
+
+# Host directories mounted into the server container (see `volumes` in config/deploy.yml).
+KAMAL_VOLUME_DIRS ?= /repos/expense-tracker/logs
+# UID:GID of the `app` user the container runs as (see config/core/Dockerfile).
+KAMAL_APP_UID ?= 1000:1000
+
+# Environment variables `.kamal/secrets` reads from the shell running `make deploy`. Kamal silently
+# expands unset variables to empty strings, which then only surfaces as startup failures, so refuse
+# to deploy unless every one of them is set and non-empty.
+KAMAL_REQUIRED_SECRETS ?= $(shell [ -f .kamal/secrets ] && awk -F'=\\$$' '!/^[[:space:]]*\#/ && NF > 1 {sub(/[[:space:]].*/, "", $$2); if (!seen[$$2]++) print $$2}' .kamal/secrets)
 
 # Safe List Reversal Function (prevents 'references itself' error)
 reverse = $(if $(1),$(call reverse,$(wordlist 2,$(words $(1)),$(1)))) $(firstword $(1))
@@ -68,7 +83,52 @@ docker: update-hosts $(COMPOSE_PROJECT_DIR)/.env ## Start docker compose service
 	@$(MAKE) setup-keycloak
 
 setup-keycloak: ## Configure Keycloak master realm SSL policy.
-	$(call run_with_retry,docker compose --project-directory $(COMPOSE_PROJECT_DIR) exec keycloak /opt/keycloak/bin/kcadm.sh config credentials --server http://localhost:8080 --realm master --user admin --password admin > /dev/null 2>&1)
+	$(call run_with_retry,docker compose --project-directory $(COMPOSE_PROJECT_DIR) exec $(EXEC_FLAGS) keycloak /opt/keycloak/bin/kcadm.sh config credentials --server http://localhost:8080 --realm master --user admin --password admin > /dev/null 2>&1)
 	@printf "\033[0;32mDisabling SSL requirement for master realm...\033[0m\n"
-	@docker compose --project-directory $(COMPOSE_PROJECT_DIR) exec keycloak /opt/keycloak/bin/kcadm.sh update realms/master -s sslRequired=NONE > /dev/null 2>&1
+	@docker compose --project-directory $(COMPOSE_PROJECT_DIR) exec $(EXEC_FLAGS) keycloak /opt/keycloak/bin/kcadm.sh update realms/master -s sslRequired=NONE > /dev/null 2>&1
 	@printf "\033[0;32m✅ Keycloak master realm configured.\033[0m\n"
+
+# --- KAMAL DEPLOYMENT ---
+
+deploy-check-secrets: ## Fail fast when any secret required by .kamal/secrets is missing from the environment.
+	@missing=""; \
+	for name in $(KAMAL_REQUIRED_SECRETS); do \
+		eval "value=\$${$$name}"; \
+		if [ -z "$$value" ]; then missing="$$missing $$name"; fi; \
+	done; \
+	if [ -n "$$missing" ]; then \
+		printf "\033[0;31m❌ Refusing to deploy: the following environment variables are unset or empty:\033[0;33m%s\033[0m\n" "$$missing"; \
+		printf "   Export them in the shell running \`make deploy\` (they are forwarded to the containers via .kamal/secrets).\n"; \
+		exit 1; \
+	fi; \
+	printf "\033[0;32m✅ All required deployment secrets are set.\033[0m\n"
+
+kamal-boot-%:
+	$(call run_with_retry,bundle exec kamal accessory boot $*)
+
+# Pre-creates the host directories backing the volumes and hands them to the container's `app`
+# user. Docker creates missing bind-mount sources as root, and directories left behind that way by
+# earlier deploys would stop the container from writing logs. The SSH user cannot chown root-owned
+# directories, so the chown runs through Docker (non-recursive: files the app creates are already
+# owned by the `app` user).
+deploy: deploy-check-secrets ## Deploy server application with Kamal and run database migrations.
+	$(call run_with_retry,bundle exec kamal server exec 'mkdir -p $(KAMAL_VOLUME_DIRS) && docker run --rm $(foreach dir,$(KAMAL_VOLUME_DIRS),-v $(dir):$(dir)) alpine:3 chown $(KAMAL_APP_UID) $(KAMAL_VOLUME_DIRS)')
+	$(call run_with_retry,bundle exec kamal setup)
+	$(call run_with_retry,bundle exec kamal app exec --reuse --roles web java -jar /app/server.jar --database migrate)
+
+deploy-teardown: ## Take down server application.
+	$(call run_with_retry,bundle exec kamal remove -y)
+
+fix-ruby: ## Fix homebrew path misalignment.
+	$(call run_with_retry,gem uninstall bundler --all --force)
+	$(call run_with_retry,gem install bundler)
+	$(call run_with_retry,gem update --system)
+	$(call run_with_retry,brew postinstall ruby)
+	$(call run_with_retry,gem install bundler -n /opt/homebrew/opt/ruby/bin --force)
+	$(call run_with_retry,rm -rf .bundle/)
+	$(call run_with_retry,bundle install)
+
+ruby-upgrade: ## Upgrade bundler and gems.
+	$(call run_with_retry,gem install bundler)
+	$(call run_with_retry,bundle update --bundler)
+	$(call run_with_retry,bundle update)

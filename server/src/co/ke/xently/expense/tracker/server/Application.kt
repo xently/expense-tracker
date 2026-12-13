@@ -290,7 +290,7 @@ private fun Application.configureLogLevels() {
     val loggingMap = (rootMap["logging"] as? Map<*, *>)?.get("level") as? Map<*, *> ?: return
 
     fun flatten(map: Map<*, *>, prefix: String = ""): Map<String, String> =
-        map.flatMap { (k, v) ->
+        map.flatMap { [k, v] ->
             val key = if (prefix.isEmpty()) "$k" else "$prefix.$k"
             when (v) {
                 is Map<*, *> -> flatten(v, key).toList()
@@ -299,7 +299,7 @@ private fun Application.configureLogLevels() {
             }
         }.toMap()
 
-    flatten(loggingMap).forEach { (loggerName, levelStr) ->
+    flatten(loggingMap).forEach { [loggerName, levelStr] ->
         val target = if (loggerName.equals("root", ignoreCase = true)) {
             loggerContext.getLogger(Logger.ROOT_LOGGER_NAME)
         } else {
