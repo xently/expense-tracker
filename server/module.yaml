@@ -1,5 +1,9 @@
 product: jvm/app
 
+repositories:
+  - id: maven-central-mirror
+    url: https://maven-central.storage-download.googleapis.com/maven2
+
 dependencies:
   - //core
   - $libs.kotlinx.datetime

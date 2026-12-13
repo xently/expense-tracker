@@ -2,6 +2,10 @@ product:
   type: kmp/lib
   platforms: [ jvm, android, iosArm64, iosSimulatorArm64, wasmJs ]
 
+repositories:
+  - id: maven-central-mirror
+    url: https://maven-central.storage-download.googleapis.com/maven2
+
 dependencies:
   - $libs.kotlinx.datetime
   - $libs.kotlinx.serialization.json

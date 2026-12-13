@@ -22,6 +22,14 @@ jobs:
           distribution: temurin
           java-version: "25"
 
+      - name: Cache Kotlin Toolchain and dependencies
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/JetBrains/Kotlin
+          key: ${{ runner.os }}-kotlin-cli-${{ hashFiles('kotlin', 'project.yaml', 'libs.versions.toml', '**/module.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-kotlin-cli-
+
       - name: Run core tests
         run: ./kotlin test -m core -p jvm
 

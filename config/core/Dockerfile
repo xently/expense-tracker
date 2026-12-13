@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1
 FROM eclipse-temurin:25-jdk-jammy AS builder
 
 RUN apt-get update && \
@@ -11,7 +12,8 @@ COPY core ./core
 COPY server ./server
 COPY app ./app
 
-RUN ./kotlin package -m server -f executable-jar
+RUN --mount=type=cache,target=/root/.cache/JetBrains/Kotlin \
+    ./kotlin package -m server -f executable-jar
 
 FROM eclipse-temurin:25-jre-jammy
 
