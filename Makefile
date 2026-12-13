@@ -114,7 +114,7 @@ kamal-boot-%:
 deploy: deploy-check-secrets ## Deploy server application with Kamal and run database migrations.
 	$(call run_with_retry,bundle exec kamal server exec 'mkdir -p $(KAMAL_VOLUME_DIRS) && docker run --rm $(foreach dir,$(KAMAL_VOLUME_DIRS),-v $(dir):$(dir)) alpine:3 chown $(KAMAL_APP_UID) $(KAMAL_VOLUME_DIRS)')
 	$(call run_with_retry,bundle exec kamal setup)
-	$(call run_with_retry,bundle exec kamal app exec --reuse --roles web java -jar /app/server.jar --database migrate)
+	$(call run_with_retry,bundle exec kamal app exec --reuse --roles web -- 'java -jar /app/server.jar --database migrate')
 
 deploy-teardown: ## Take down server application.
 	$(call run_with_retry,bundle exec kamal remove -y)
