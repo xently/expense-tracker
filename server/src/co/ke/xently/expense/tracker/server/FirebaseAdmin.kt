@@ -6,9 +6,9 @@ import com.google.firebase.FirebaseOptions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.slf4j.LoggerFactory
-import java.io.ByteArrayInputStream
 import java.io.FileInputStream
 import java.io.IOException
+import java.util.Base64
 
 object FirebaseAdmin {
     private val log = LoggerFactory.getLogger(javaClass)
@@ -26,7 +26,12 @@ object FirebaseAdmin {
             val credentials = when {
                 credentialsJson != null -> {
                     log.info("Initializing Firebase app from FIREBASE_CREDENTIALS_JSON")
-                    GoogleCredentials.fromStream(ByteArrayInputStream(credentialsJson.toByteArray()))
+                    val jsonBytes = if (credentialsJson.startsWith("{")) {
+                        credentialsJson.toByteArray(Charsets.UTF_8)
+                    } else {
+                        Base64.getDecoder().decode(credentialsJson)
+                    }
+                    GoogleCredentials.fromStream(jsonBytes.inputStream())
                 }
 
                 serviceAccountPath != null -> {
