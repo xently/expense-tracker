@@ -1,0 +1,55 @@
+service: xently-expense-tracker-dev
+
+image: xently/expense-tracker-server
+retain_containers: 1
+run_directory: /repos/.kamal
+
+servers:
+  web:
+    hosts:
+      - ssh.xently.co.ke
+    env:
+      clear:
+        OTEL_SERVICE_NAME: expense-tracker-server-dev
+
+proxy:
+  ssl: true
+  hosts:
+    - dev.api.expense.tracker.xently.co.ke
+  app_port: 8080
+  forward_headers: true
+  healthcheck:
+    path: "/api/v1/health"
+
+registry:
+  server: ghcr.io
+  username: xently
+  password:
+    - KAMAL_REGISTRY_PASSWORD
+
+builder:
+  dockerfile: ./config/core/Dockerfile
+  arch:
+    - amd64
+
+volumes:
+  - "/repos/expense-tracker-dev/logs:/app/logs"
+
+env:
+  clear:
+    OTEL_SERVICE_NAME: "expense-tracker-server-dev"
+    OTEL_EXPORTER_OTLP_ENDPOINT: "http://xently-monitoring-otel-collector:4317"
+    OTEL_EXPORTER_OTLP_PROTOCOL: "grpc"
+    OTEL_EXPORTER_OTLP_INSECURE: "true"
+    OTEL_TRACES_EXPORTER: "otlp"
+    OTEL_METRICS_EXPORTER: "otlp"
+    OTEL_LOGS_EXPORTER: "otlp"
+    LOKI_URL: "http://xently-monitoring-loki:3100/loki/api/v1/push"
+    DATABASE_URL: "r2dbc:pool:postgresql://xently-infra-database:5432/expense_tracker_dev"
+  secret:
+    - DATABASE_USER
+    - DATABASE_PASSWORD
+    - FIREBASE_CREDENTIALS_JSON
+
+ssh:
+  user: xently

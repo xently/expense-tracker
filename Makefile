@@ -1,4 +1,4 @@
-.PHONY: help oauth2 web kamal docker vault destroy update-hosts keycloak setup-keycloak deploy deploy-server deploy-web deploy-check-secrets deploy-check-web-secrets deploy-teardown deploy-server-teardown deploy-web-teardown fix-ruby ruby-upgrade
+.PHONY: help oauth2 web kamal docker vault destroy update-hosts keycloak setup-keycloak deploy deploy-server deploy-server-dev deploy-web deploy-check-secrets deploy-check-web-secrets deploy-teardown deploy-server-teardown deploy-server-dev-teardown deploy-web-teardown fix-ruby ruby-upgrade
 
 VERSION ?= 1.1.0
 DEST ?= invalid
@@ -15,8 +15,9 @@ LOG_DUMP_TARGETS := $(addprefix dump-logs-, $(SERVICES))
 # not a TTY".
 EXEC_FLAGS ?= $(shell [ -t 0 ] || echo -T)
 
-# Host directories mounted into the server container (see `volumes` in config/deploy.yml).
+# Host directories mounted into the server container (see `volumes` in config/deploy.yml and config/deploy.dev.yml).
 KAMAL_VOLUME_DIRS ?= /repos/expense-tracker/logs
+KAMAL_DEV_VOLUME_DIRS ?= /repos/expense-tracker-dev/logs
 # UID:GID of the `app` user the container runs as (see config/core/Dockerfile).
 KAMAL_APP_UID ?= 1000:1000
 
@@ -116,19 +117,27 @@ deploy-server: deploy-check-secrets ## Deploy server application with Kamal and 
 	$(call run_with_retry,bundle exec kamal setup)
 	$(call run_with_retry,bundle exec kamal app exec --reuse --roles web -- 'java -jar /app/server.jar --database migrate')
 
+deploy-server-dev: deploy-check-secrets ## Deploy dev server application with Kamal and run database migrations.
+	$(call run_with_retry,bundle exec kamal server exec -c config/deploy.dev.yml 'mkdir -p $(KAMAL_DEV_VOLUME_DIRS) && docker run --rm $(foreach dir,$(KAMAL_DEV_VOLUME_DIRS),-v $(dir):$(dir)) alpine:3 chown $(KAMAL_APP_UID) $(KAMAL_DEV_VOLUME_DIRS)')
+	$(call run_with_retry,bundle exec kamal setup -c config/deploy.dev.yml)
+	$(call run_with_retry,bundle exec kamal app exec -c config/deploy.dev.yml --reuse --roles web -- 'java -jar /app/server.jar --database migrate')
+
 deploy-web: deploy-check-secrets ## Deploy web application with Kamal.
 	$(call run_with_retry,bundle exec kamal server exec -c config/deploy.web.yml '(docker network inspect kamal >/dev/null 2>&1 || docker network create kamal)')
 	$(call run_with_retry,bundle exec kamal setup -c config/deploy.web.yml)
 
-deploy: deploy-server deploy-web ## Deploy server and web applications with Kamal.
+deploy: deploy-server deploy-server-dev deploy-web ## Deploy server (prod and dev) and web applications with Kamal.
 
 deploy-server-teardown: ## Take down server application.
 	$(call run_with_retry,bundle exec kamal remove -y)
 
+deploy-server-dev-teardown: ## Take down dev server application.
+	$(call run_with_retry,bundle exec kamal remove -y -c config/deploy.dev.yml)
+
 deploy-web-teardown: ## Take down web application.
 	$(call run_with_retry,bundle exec kamal remove -y -c config/deploy.web.yml)
 
-deploy-teardown: deploy-web-teardown deploy-server-teardown ## Take down server and web applications.
+deploy-teardown: deploy-web-teardown deploy-server-dev-teardown deploy-server-teardown ## Take down server and web applications.
 
 fix-ruby: ## Fix homebrew path misalignment.
 	$(call run_with_retry,gem uninstall bundler --all --force)
