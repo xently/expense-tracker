@@ -17,7 +17,7 @@ RUN --mount=type=cache,target=/root/.cache/JetBrains/Kotlin \
 
 FROM eclipse-temurin:25-jre-jammy
 
-ARG OTEL_AGENT_VERSION=2.14.0
+ARG OTEL_AGENT_VERSION=2.34.0
 
 RUN apt-get update && \
     apt-get install -y --no-install-recommends curl && \
