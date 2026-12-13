@@ -1,0 +1,33 @@
+service: xently-expense-tracker-web
+
+image: xently/expense-tracker-web
+retain_containers: 1
+run_directory: /repos/.kamal
+
+servers:
+  web:
+    hosts:
+      - ssh.xently.co.ke
+
+proxy:
+  ssl: true
+  hosts:
+    - expense.tracker.xently.co.ke
+  app_port: 80
+  forward_headers: true
+  healthcheck:
+    path: "/health"
+
+registry:
+  server: ghcr.io
+  username: xently
+  password:
+    - KAMAL_REGISTRY_PASSWORD
+
+builder:
+  dockerfile: ./config/web/Dockerfile
+  arch:
+    - amd64
+
+ssh:
+  user: xently

@@ -23,6 +23,21 @@ class ProjectApiWasmJsTest {
             restoreFetch()
         }
     }
+
+    @Test
+    fun resolveWebServiceUrlSelectsLocalOrProductionApi() {
+        assertEquals("http://localhost:8081", resolveWebServiceUrl(""))
+        assertEquals("http://localhost:8081", resolveWebServiceUrl("localhost"))
+        assertEquals("http://localhost:8081", resolveWebServiceUrl("127.0.0.1"))
+        assertEquals(
+            "https://api.expense.tracker.xently.co.ke",
+            resolveWebServiceUrl("expense.tracker.xently.co.ke")
+        )
+        assertEquals(
+            "https://custom.api.example",
+            resolveWebServiceUrl("expense.tracker.xently.co.ke", "https://custom.api.example/")
+        )
+    }
 }
 
 private fun installFetchMock(): Unit = js(
