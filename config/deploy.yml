@@ -15,8 +15,8 @@ servers:
 proxy:
   ssl: true
   hosts:
-    - expense-tracker.xently.co.ke
-  app_port: 8081
+    - api.expense.tracker.xently.co.ke
+  app_port: 8080
   forward_headers: true
   healthcheck:
     path: "/api/v1/health"
@@ -45,8 +45,8 @@ env:
     OTEL_METRICS_EXPORTER: "otlp"
     OTEL_LOGS_EXPORTER: "otlp"
     LOKI_URL: "http://xently-monitoring-loki:3100/loki/api/v1/push"
+    DATABASE_URL: "r2dbc:pool:postgresql://xently-infra-database:5432/expense_tracker"
   secret:
-    - DATABASE_URL
     - DATABASE_USER
     - DATABASE_PASSWORD
 

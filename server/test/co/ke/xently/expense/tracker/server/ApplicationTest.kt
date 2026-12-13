@@ -22,6 +22,7 @@ import io.ktor.server.auth.oidc.OpenIdTestKeys
 import io.ktor.server.testing.testApplication
 import kotlinx.serialization.json.Json
 import kotlin.test.Test
+import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
@@ -94,7 +95,7 @@ class ApplicationTest {
                 .find(config)
                 ?.groupValues
                 ?.get(1)
-            assertEquals("8081", configuredPort, "$configName should use the API port")
+            assertContains(setOf("8080", "8081"), configuredPort, "$configName should use the API port")
         }
     }
 

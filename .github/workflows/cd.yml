@@ -14,9 +14,8 @@ env:
   GITHUB_ACTOR: ${{ github.repository_owner }}
   GITHUB_TOKEN: ${{ secrets.GHCR_TOKEN }}
   KAMAL_REGISTRY_PASSWORD: ${{ secrets.GHCR_TOKEN }}
-  DATABASE_URL: ${{ secrets.DATABASE_URL }}
-  DATABASE_USER: ${{ secrets.DATABASE_USER }}
-  DATABASE_PASSWORD: ${{ secrets.DATABASE_PASSWORD }}
+  DATABASE_USER: ${{ secrets.KAMAL_DB_USER }}
+  DATABASE_PASSWORD: ${{ secrets.KAMAL_DB_PASSWORD }}
 
 jobs:
   deploy:
