@@ -30,12 +30,16 @@ platform-specific bridges across Android, iOS, and Web (Wasm/JS).
 
 - **`ProjectWorkspaceViewModel`:** Centralized project-scoped state and event processing using
   `StateFlow`; requests use the server's shared API and project membership for authorization.
-- **Service connection:** The UI has no per-user service URL or token fields. Android defaults to
-  `http://10.0.2.2:8081` for the standard emulator; use the ignored local resource described in
-  [`app/androidApp/README.md`](../androidApp/README.md) to configure a physical-device backend.
-  iOS Simulator uses `http://127.0.0.1:8081`, and Web uses `http://localhost:8081`. These
-  development endpoints match the server's local `application-dev.yaml`; the web development
-  server uses port `8080`, and Android permits HTTP only in debug builds.
+- **Service connection:** The UI has no per-user service URL or token fields. All clients (Android,
+  iOS, and Web in local development) default to `https://dev.api.expense.tracker.xently.co.ke` so
+  testing works without running a local backend, while production Web on
+  `expense.tracker.xently.co.ke` resolves to `https://api.expense.tracker.xently.co.ke`.
+  For local backend testing, Android supports git-ignored XML overrides (see
+  [`app/androidApp/README.md`](../androidApp/README.md)), iOS supports the
+  `EXPENSE_TRACKER_API_URL` environment variable or `Info.plist` key (see
+  [`app/iosApp/README.md`](../iosApp/README.md)), and Web supports
+  `window.__EXPENSE_TRACKER_API_URL__` or `localStorage` `EXPENSE_TRACKER_API_URL` (see
+  [`app/webApp/README.md`](../webApp/README.md)). Android permits HTTP only in debug builds.
 - **Screens:**
     - `DashboardScreen`: Project expense totals, category breakdowns and partner balances.
     - `ExpensesScreen`: Project-scoped expense list and logging dialog.

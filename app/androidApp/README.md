@@ -42,15 +42,16 @@ shared Compose Multiplatform UI into an Android APK / AAB.
 ./kotlin run -m androidApp
 ```
 
-The Android client defaults to `http://10.0.2.2:8081`, which reaches the host machine from the
-standard Android emulator. To configure a physical device or another local backend without changing
-tracked source, copy `app/androidApp/local-demo-service.xml.example` to
-`app/androidApp/res/values/local_demo_service.xml` and replace `YOUR_COMPUTER_LAN_IP` with the
-server host's reachable address. This local resource is ignored by Git and is packaged by both CLI
-and IDE builds. Run the server on a LAN-reachable interface (the development YAML uses `0.0.0.0`);
-firewalls or Wi-Fi client isolation can still block access. The API uses port `8081` while the web
-development server uses port `8080`. These HTTP endpoints are for debug builds only; production
-deployments must use HTTPS.
+The Android client defaults to `https://dev.api.expense.tracker.xently.co.ke`, allowing immediate
+testing without running a local backend. To point at a local server or physical-device LAN backend
+without changing tracked source, copy `app/androidApp/local-demo-service.xml.example` to
+`app/androidApp/res/values/local_service.xml` (or `local_demo_service.xml`) and set `service_url`
+to `http://10.0.2.2:8081` for the Android emulator or `http://YOUR_COMPUTER_LAN_IP:8081` for a
+physical device. Both local files are ignored by Git and packaged by CLI and IDE builds. Run the
+local server on a LAN-reachable interface (the development YAML uses `0.0.0.0`); firewalls or Wi-Fi
+client isolation can still block access. The local API uses port `8081` while the web development
+server uses port `8080`. These HTTP endpoints are for debug builds only; production deployments
+must use HTTPS.
 
 After creating or editing the local resource, clean the build before launching so a cached APK does
 not keep using the previous value:

@@ -14,18 +14,18 @@ class ClientStorageAndroidTest {
     fun configuredServiceUrlIsUsed() {
         assertEquals(
             "http://192.168.1.25:8081",
-            resolveServiceUrl("http://192.168.1.25:8081")
+            resolveServiceUrl("http://192.168.1.25:8081/")
         )
     }
 
     @Test
-    fun missingServiceUrlUsesAndroidEmulatorDefault() {
-        assertEquals("http://10.0.2.2:8081", resolveServiceUrl(null))
+    fun missingServiceUrlUsesHostedDevDefault() {
+        assertEquals("https://dev.api.expense.tracker.xently.co.ke", resolveServiceUrl(null))
     }
 
     @Test
-    fun blankServiceUrlUsesAndroidEmulatorDefault() {
-        assertEquals("http://10.0.2.2:8081", resolveServiceUrl("  \t "))
+    fun blankServiceUrlUsesHostedDevDefault() {
+        assertEquals("https://dev.api.expense.tracker.xently.co.ke", resolveServiceUrl("  \t "))
     }
 
     @Test

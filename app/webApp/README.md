@@ -40,5 +40,8 @@ browsers.
 ./kotlin run -m webApp
 ```
 
-The web development server uses port `8080`; its API is served separately by the backend on
-port `8081`.
+The web development server uses port `8080` and defaults to the hosted dev API at
+`https://dev.api.expense.tracker.xently.co.ke` (and `https://api.expense.tracker.xently.co.ke`
+when hosted on `expense.tracker.xently.co.ke`). To target a local backend (e.g. `http://localhost:8081`),
+set `window.__EXPENSE_TRACKER_API_URL__` or run `localStorage.setItem('EXPENSE_TRACKER_API_URL', 'http://localhost:8081')`
+in browser DevTools and reload.

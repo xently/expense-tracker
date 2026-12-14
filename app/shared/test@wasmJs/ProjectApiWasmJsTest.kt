@@ -25,10 +25,10 @@ class ProjectApiWasmJsTest {
     }
 
     @Test
-    fun resolveWebServiceUrlSelectsLocalOrProductionApi() {
-        assertEquals("http://localhost:8081", resolveWebServiceUrl(""))
-        assertEquals("http://localhost:8081", resolveWebServiceUrl("localhost"))
-        assertEquals("http://localhost:8081", resolveWebServiceUrl("127.0.0.1"))
+    fun resolveWebServiceUrlSelectsDevOrProductionApi() {
+        assertEquals("https://dev.api.expense.tracker.xently.co.ke", resolveWebServiceUrl(""))
+        assertEquals("https://dev.api.expense.tracker.xently.co.ke", resolveWebServiceUrl("localhost"))
+        assertEquals("https://dev.api.expense.tracker.xently.co.ke", resolveWebServiceUrl("127.0.0.1"))
         assertEquals(
             "https://api.expense.tracker.xently.co.ke",
             resolveWebServiceUrl("expense.tracker.xently.co.ke")
@@ -36,6 +36,10 @@ class ProjectApiWasmJsTest {
         assertEquals(
             "https://custom.api.example",
             resolveWebServiceUrl("expense.tracker.xently.co.ke", "https://custom.api.example/")
+        )
+        assertEquals(
+            "http://localhost:8081",
+            resolveWebServiceUrl("localhost", "http://localhost:8081/")
         )
     }
 }

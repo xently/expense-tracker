@@ -7,14 +7,30 @@ import androidx.room3.Room
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import kotlinx.cinterop.ExperimentalForeignApi
 import okio.Path.Companion.toPath
+import platform.Foundation.NSBundle
 import platform.Foundation.NSDocumentDirectory
 import platform.Foundation.NSFileManager
+import platform.Foundation.NSProcessInfo
 import platform.Foundation.NSUserDomainMask
+
+private const val DEFAULT_SERVICE_URL = "https://dev.api.expense.tracker.xently.co.ke"
+private const val SERVICE_URL_CONFIG_KEY = "EXPENSE_TRACKER_API_URL"
 
 private var database: ProjectWorkspaceDatabase? = null
 private var preferences: DataStore<Preferences>? = null
 
-actual fun defaultServiceUrl(): String = "http://127.0.0.1:8081"
+internal fun resolveIosServiceUrl(
+    envUrl: String?,
+    bundleUrl: String? = null,
+): String =
+    envUrl?.trim()?.takeIf { it.isNotEmpty() }?.trimEnd('/')
+        ?: bundleUrl?.trim()?.takeIf { it.isNotEmpty() }?.trimEnd('/')
+        ?: DEFAULT_SERVICE_URL
+
+actual fun defaultServiceUrl(): String = resolveIosServiceUrl(
+    envUrl = NSProcessInfo.processInfo.environment[SERVICE_URL_CONFIG_KEY] as? String,
+    bundleUrl = NSBundle.mainBundle.objectForInfoDictionaryKey(SERVICE_URL_CONFIG_KEY) as? String,
+)
 
 @OptIn(ExperimentalForeignApi::class)
 actual fun initializeClientStorage(platformContext: Any?) {

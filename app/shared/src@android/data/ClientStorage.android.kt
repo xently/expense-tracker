@@ -8,7 +8,7 @@ import androidx.room3.Room
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import okio.Path.Companion.toPath
 
-private const val DEFAULT_SERVICE_URL = "http://10.0.2.2:8081"
+private const val DEFAULT_SERVICE_URL = "https://dev.api.expense.tracker.xently.co.ke"
 private const val SERVICE_URL_RESOURCE_NAME = "service_url"
 private const val LEGACY_DEMO_SERVICE_URL_RESOURCE_NAME = "demo_service_url"
 
@@ -20,7 +20,7 @@ private var serviceUrl: String = DEFAULT_SERVICE_URL
 actual fun defaultServiceUrl(): String = serviceUrl
 
 internal fun resolveServiceUrl(configuredServiceUrl: String?): String =
-    configuredServiceUrl?.trim()?.takeIf { it.isNotEmpty() } ?: DEFAULT_SERVICE_URL
+    configuredServiceUrl?.trim()?.takeIf { it.isNotEmpty() }?.trimEnd('/') ?: DEFAULT_SERVICE_URL
 
 actual fun initializeClientStorage(platformContext: Any?) {
     if (database != null && preferences != null) return
