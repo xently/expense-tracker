@@ -13,7 +13,7 @@ COPY server ./server
 COPY app ./app
 
 RUN --mount=type=cache,target=/root/.cache/JetBrains/Kotlin \
-    ./kotlin package -m server -f executable-jar
+    ./kotlin package -m server -f executable-jar -v release
 
 FROM eclipse-temurin:25-jre-jammy
 
