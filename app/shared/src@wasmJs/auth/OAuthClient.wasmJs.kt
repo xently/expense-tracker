@@ -28,32 +28,65 @@ private external fun hasAuthorizationCodeCallback(): Boolean
 @JsFun(
     // language=JS
     """(issuer, clientId, redirectUri, scope, onError) => {
+        let settled = false;
+        const fail = (err) => {
+            if (settled) return;
+            settled = true;
+            const message = err && err.message ? err.message : String(err || 'Failed to redirect to authorization server');
+            onError(message);
+        };
         const waitForAppAuth = (attemptsLeft) => {
             const AppAuth = window.AppAuth;
             if (AppAuth) {
-                const requestor = new AppAuth.FetchRequestor();
-                AppAuth.AuthorizationServiceConfiguration.fetchFromIssuer(issuer, requestor)
-                    .then(config => {
-                        const handler = new AppAuth.RedirectRequestHandler(
-                            new AppAuth.LocalStorageBackend(),
-                            new AppAuth.BasicQueryStringUtils(),
-                            window.location
-                        );
-                        const request = new AppAuth.AuthorizationRequest({
-                            client_id: clientId,
-                            redirect_uri: redirectUri,
-                            scope: scope,
-                            response_type: AppAuth.AuthorizationRequest.RESPONSE_TYPE_CODE,
-                            state: undefined,
-                            extras: undefined
-                        });
-                        handler.performAuthorizationRequest(config, request);
-                    })
-                    .catch(err => onError(err && err.message ? err.message : String(err)));
+                try {
+                    const requestor = new AppAuth.FetchRequestor();
+                    AppAuth.AuthorizationServiceConfiguration.fetchFromIssuer(issuer, requestor)
+                        .then(config => {
+                            let redirected = false;
+                            const baseStorage = new AppAuth.LocalStorageBackend();
+                            const safeStorage = {
+                                getItem: (name) => baseStorage.getItem(name).catch(err => { fail(err); throw err; }),
+                                setItem: (name, value) => baseStorage.setItem(name, value).catch(err => { fail(err); throw err; }),
+                                removeItem: (name) => baseStorage.removeItem(name).catch(err => { fail(err); throw err; }),
+                                clear: () => baseStorage.clear().catch(err => { fail(err); throw err; })
+                            };
+                            const locationLike = {
+                                origin: window.location.origin,
+                                pathname: window.location.pathname,
+                                assign: (url) => {
+                                    redirected = true;
+                                    settled = true;
+                                    window.location.assign(url);
+                                }
+                            };
+                            const handler = new AppAuth.RedirectRequestHandler(
+                                safeStorage,
+                                new AppAuth.BasicQueryStringUtils(),
+                                locationLike
+                            );
+                            const request = new AppAuth.AuthorizationRequest({
+                                client_id: clientId,
+                                redirect_uri: redirectUri,
+                                scope: scope,
+                                response_type: AppAuth.AuthorizationRequest.RESPONSE_TYPE_CODE,
+                                state: undefined,
+                                extras: undefined
+                            });
+                            handler.performAuthorizationRequest(config, request);
+                            setTimeout(() => {
+                                if (!redirected && !settled) {
+                                    fail('Authorization redirect did not start');
+                                }
+                            }, 5000);
+                        })
+                        .catch(err => fail(err));
+                } catch (err) {
+                    fail(err);
+                }
             } else if (attemptsLeft > 0) {
                 setTimeout(() => waitForAppAuth(attemptsLeft - 1), 50);
             } else {
-                onError('AppAuth-JS (@openid/appauth) is not loaded');
+                fail('AppAuth-JS (@openid/appauth) is not loaded');
             }
         };
         waitForAppAuth(100);

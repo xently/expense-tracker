@@ -97,8 +97,11 @@ private class AndroidAppAuthClient(
 
     private suspend fun writeAuthState(authState: AuthState?) {
         requireAndroidPreferences().edit { prefs ->
-            if (authState == null) prefs.remove(AUTH_STATE_KEY)
-            else prefs[AUTH_STATE_KEY] = authState.jsonSerializeString()
+            if (authState == null) {
+                if (AUTH_STATE_KEY in prefs) prefs.remove(AUTH_STATE_KEY)
+            } else {
+                prefs[AUTH_STATE_KEY] = authState.jsonSerializeString()
+            }
         }
     }
 

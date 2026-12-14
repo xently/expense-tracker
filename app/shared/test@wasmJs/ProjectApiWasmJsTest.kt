@@ -1,8 +1,12 @@
 package co.ke.xently.expense.tracker.data
 
+import co.ke.xently.expense.tracker.auth.OAuthConfig
+import co.ke.xently.expense.tracker.auth.createOAuthClient
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
 import kotlin.uuid.Uuid
 
 class ProjectApiWasmJsTest {
@@ -42,6 +46,75 @@ class ProjectApiWasmJsTest {
             resolveWebServiceUrl("localhost", "http://localhost:8081/")
         )
     }
+
+    @Test
+    fun unauthorizedResponseWithFailedRefreshClearsTokensAndThrows401() = runTest {
+        installUnauthorizedFetchMock()
+        try {
+            val tokenStore = InMemoryAuthTokenStore(
+                StoredAuthTokens(accessToken = "expired-token", refreshToken = "expired-refresh")
+            )
+            val api = KtorProjectApi(
+                baseUrl = "http://localhost:8081",
+                tokenStore = tokenStore,
+                refreshAccessToken = { null }
+            )
+            val error = assertFailsWith<ApiException> {
+                api.getProfile()
+            }
+            assertEquals(401, error.statusCode)
+            assertNull(tokenStore.read())
+        } finally {
+            restoreFetch()
+        }
+    }
+
+    @Test
+    fun webOAuthRefreshFailureReturnsNullWithoutNullCastError() = runTest {
+        installMockAppAuthAndWindow(failRefresh = true)
+        try {
+            val tokenStore = InMemoryAuthTokenStore(
+                StoredAuthTokens(accessToken = "expired-token", refreshToken = "expired-refresh")
+            )
+            val client = createOAuthClient(
+                config = OAuthConfig(issuer = "https://oauth.example", clientId = "client-1"),
+                tokenStore = tokenStore
+            )
+            val fresh = client.getFreshAccessToken()
+            assertNull(fresh)
+            assertNull(tokenStore.read())
+        } finally {
+            restoreMockAppAuthAndWindow()
+        }
+    }
+
+    @Test
+    fun dataStoreTokenStoreAnd401FlowWorkInWasmJs() = runTest {
+        initializeClientStorage(null)
+        installUnauthorizedFetchMock()
+        installMockAppAuthAndWindow(failRefresh = true)
+        try {
+            val tokenStore = createAuthTokenStore()
+            tokenStore.save("expired-token", "expired-refresh")
+            val oauthClient = createOAuthClient(
+                config = OAuthConfig(issuer = "https://oauth.example", clientId = "client-1"),
+                tokenStore = tokenStore
+            )
+            val api = KtorProjectApi(
+                baseUrl = "http://localhost:8081",
+                tokenStore = tokenStore,
+                refreshAccessToken = { oauthClient.getFreshAccessToken() }
+            )
+            val error = assertFailsWith<ApiException> {
+                api.getProfile()
+            }
+            assertEquals(401, error.statusCode)
+            assertNull(tokenStore.read())
+        } finally {
+            restoreMockAppAuthAndWindow()
+            restoreFetch()
+        }
+    }
 }
 
 private fun installFetchMock(): Unit = js(
@@ -70,3 +143,43 @@ private fun lastFetchAuthorization(): String = js("globalThis.__projectApiFetchA
 
 private fun restoreFetch(): Unit =
     js("{ globalThis.fetch = globalThis.__projectApiOriginalFetch; }")
+
+private fun installUnauthorizedFetchMock(): Unit = js(
+    // language=JS
+    code = """{
+        globalThis.__projectApiOriginalFetch = globalThis.fetch;
+        globalThis.fetch = async () => new Response(
+            JSON.stringify({ error: "Unauthorized" }),
+            { status: 401, headers: { "Content-Type": "application/json" } }
+        );
+    }"""
+)
+
+private fun installMockAppAuthAndWindow(failRefresh: Boolean): Unit = js(
+    // language=JS
+    code = """{
+        globalThis.__savedAppAuth = window.AppAuth;
+        window.AppAuth = {
+            FetchRequestor: class {},
+            GRANT_TYPE_REFRESH_TOKEN: "refresh_token",
+            AuthorizationServiceConfiguration: {
+                fetchFromIssuer: async () => ({})
+            },
+            TokenRequest: class {
+                constructor(opts) { this.opts = opts; }
+            },
+            BaseTokenRequestHandler: class {
+                performTokenRequest() {
+                    if (failRefresh) {
+                        return Promise.reject(new Error("invalid_grant"));
+                    }
+                    return Promise.resolve({ accessToken: "new-access", refreshToken: "new-refresh" });
+                }
+            }
+        };
+    }"""
+)
+
+private fun restoreMockAppAuthAndWindow(): Unit = js(
+    "{ window.AppAuth = globalThis.__savedAppAuth; }"
+)

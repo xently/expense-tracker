@@ -131,7 +131,9 @@ class DataStoreWorkspaceCache(
 
     override suspend fun clear(projectId: Uuid) {
         val key = stringPreferencesKey("project.snapshot.$projectId")
-        dataStore.edit { it.remove(key) }
+        dataStore.edit {
+            if (key in it) it.remove(key)
+        }
     }
 
     override suspend fun clearAll() {
@@ -228,8 +230,8 @@ class DataStoreAuthTokenStore(private val dataStore: DataStore<Preferences>) : A
 
     override suspend fun clear() {
         dataStore.edit { preferences ->
-            preferences.remove(accessTokenKey)
-            preferences.remove(refreshTokenKey)
+            if (accessTokenKey in preferences) preferences.remove(accessTokenKey)
+            if (refreshTokenKey in preferences) preferences.remove(refreshTokenKey)
         }
     }
 
@@ -294,7 +296,8 @@ class DataStoreSelectedProjectStore(private val dataStore: DataStore<Preferences
     override suspend fun clear(userId: Uuid?) {
         dataStore.edit { preferences ->
             if (userId != null) {
-                preferences.remove(keyFor(userId))
+                val key = keyFor(userId)
+                if (key in preferences) preferences.remove(key)
             } else {
                 preferences.asMap().keys
                     .filter { it.name.startsWith(KEY_PREFIX) }
