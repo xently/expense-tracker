@@ -3,6 +3,7 @@ service: xently-expense-tracker
 image: xently/expense-tracker-server
 retain_containers: 1
 run_directory: /repos/.kamal
+deploy_timeout: 90
 
 servers:
   web:
