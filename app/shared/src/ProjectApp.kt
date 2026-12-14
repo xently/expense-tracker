@@ -1,5 +1,6 @@
 package co.ke.xently.expense.tracker
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -94,6 +95,7 @@ import co.ke.xently.expense.tracker.resources.status_partial
 import co.ke.xently.expense.tracker.resources.tranche_amount
 import co.ke.xently.expense.tracker.resources.transaction_date
 import co.ke.xently.expense.tracker.theme.ExpenseTrackerTheme
+import co.ke.xently.expense.tracker.ui.CredentialsModal
 import co.ke.xently.expense.tracker.ui.EntryFormPresentation
 import co.ke.xently.expense.tracker.ui.LocalEntryFormPresentation
 import co.ke.xently.expense.tracker.ui.LocalWorkspaceEventHandler
@@ -239,6 +241,9 @@ internal fun ProjectAppContent(
                 entryFormPresentation = formPresentation
             ) {
                 WorkspaceScaffold(backStack)
+                AnimatedVisibility(state.phase == WorkspacePhase.CREDENTIALS) {
+                    CredentialsModal()
+                }
                 if (state.phase == WorkspacePhase.PROJECT) {
                     when (state.activeForm) {
                         WorkspaceForm.EXPENSE -> ExpenseDialog(
