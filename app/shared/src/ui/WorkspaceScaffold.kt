@@ -265,7 +265,7 @@ private fun WorkspaceScaffoldLayout(
         ) {
             if (state.isLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
             when (state.phase) {
-                WorkspacePhase.CREDENTIALS -> CredentialsScreen()
+                WorkspacePhase.CREDENTIALS -> CredentialsBackdrop()
                 WorkspacePhase.REGISTRATION -> RegistrationScreen()
                 WorkspacePhase.PROJECTS -> ProjectsScreen()
                 WorkspacePhase.PROJECT -> NavDisplay(
@@ -574,7 +574,7 @@ private fun themeLabel(theme: ThemePreference): String = stringResource(
 )
 
 @Composable
-private fun issueLabel(issue: WorkspaceIssue): String = when (issue) {
+internal fun issueLabel(issue: WorkspaceIssue): String = when (issue) {
     WorkspaceIssue.CredentialsRequired -> stringResource(Res.string.credentials_required)
     is WorkspaceIssue.SignInFailed -> issue.reason?.takeIf { it.isNotBlank() }?.let {
         stringResource(Res.string.sign_in_failed, it)
