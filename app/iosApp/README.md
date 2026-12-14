@@ -41,3 +41,8 @@ Tracker, presenting the shared Compose Multiplatform UI through `ComposeUIViewCo
 # Launch on an iOS Simulator or connected physical device (requires macOS with Xcode)
 ./kotlin run -m iosApp
 ```
+
+The iOS client defaults to `https://dev.api.expense.tracker.xently.co.ke`. To target a local backend
+during development without modifying tracked files, set the `EXPENSE_TRACKER_API_URL` environment
+variable in the Xcode run scheme (or via `SIMCTL_CHILD_EXPENSE_TRACKER_API_URL=http://127.0.0.1:8081`
+for Simulator runs), or configure `EXPENSE_TRACKER_API_URL` in `Info.plist`.

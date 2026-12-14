@@ -10,4 +10,4 @@ captures
 **/xcshareddata/WorkspaceSettings.xcsettings
 xcuserdata
 
-/app/androidApp/res/values/local_demo_service.xml
+/app/androidApp/res/values/local_*.xml
